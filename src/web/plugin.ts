@@ -4,10 +4,11 @@ import formbody from '@fastify/formbody'
 import fastifyStatic from '@fastify/static'
 import type { FastifyError, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
 import { sentHost } from '../api/allowed-host.ts'
+import { readAudit } from '../api/audit-report.ts'
 import { errorStatus } from '../api/error-status.ts'
 import { DestinationError, MAX_ADDRESS_LENGTH } from '../api/public-destination.js'
 import { queueCheckedAudit } from '../api/queue-audit.ts'
-import { deleteAudit, getAudit } from '../db/database.ts'
+import { deleteAudit } from '../db/database.ts'
 import { resultBrief } from './brief.js'
 import { shortAddress, withScheme } from './format.js'
 import { EMPTY_ADDRESS, homePage } from './home.js'
@@ -27,7 +28,7 @@ type WebOptions = {
 // Where the stylesheet and the script are served. @fastify/static serves them through one route, this prefix and *.
 export const ASSETS_PREFIX = '/assets/'
 
-type Audit = NonNullable<ReturnType<typeof getAudit>>
+type Audit = NonNullable<ReturnType<typeof readAudit>>
 
 // Pages load only their own stylesheet and script, and can only send forms and requests back here.
 const CONTENT_SECURITY_POLICY = [
@@ -154,18 +155,18 @@ export const webPages: FastifyPluginAsync<WebOptions> = async (
   )
 
   fastify.get<{ Params: { id: string } }>('/check/:id', async (request, reply) => {
-    const audit = getAudit(fastify.db, request.params.id)
+    const audit = readAudit(fastify.db, request.params.id)
     if (!audit) return sendPage(reply, 404, notFoundPage())
     return sendPage(reply, 200, auditPage(audit, originOf(request, publicOrigin)))
   })
 
   fastify.get<{ Params: { id: string } }>('/check/:id.md', async (request, reply) => {
-    return sendBrief(reply, getAudit(fastify.db, request.params.id), originOf(request, publicOrigin))
+    return sendBrief(reply, readAudit(fastify.db, request.params.id), originOf(request, publicOrigin))
   })
 
   // The results page asks in a dialog before it deletes. Without JavaScript its button opens this page, which asks.
   fastify.get<{ Params: { id: string } }>('/check/:id/delete', async (request, reply) => {
-    const audit = getAudit(fastify.db, request.params.id)
+    const audit = readAudit(fastify.db, request.params.id)
     if (!audit) return sendPage(reply, 404, notFoundPage())
     return sendPage(reply, 200, deletePage(audit))
   })

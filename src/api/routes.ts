@@ -1,7 +1,8 @@
 // The API routes: POST, GET and DELETE /audits.
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import { Type } from '@fastify/type-provider-typebox'
-import { deleteAudit, getAudit } from '../db/database.ts'
+import { deleteAudit } from '../db/database.ts'
+import { readAudit } from './audit-report.ts'
 import { DestinationError, MAX_ADDRESS_LENGTH } from './public-destination.js'
 import { queueCheckedAudit } from './queue-audit.ts'
 
@@ -77,7 +78,7 @@ export const routes: FastifyPluginAsyncTypebox<RoutesOptions> = async (
       schema: getAuditSchema
     },
     async (request, reply) => {
-      const audit = getAudit(fastify.db, request.params.id)
+      const audit = readAudit(fastify.db, request.params.id)
 
       if (!audit) {
         return reply.code(404).send({ error: 'Audit not found' })
