@@ -253,3 +253,16 @@ test('large pages: the variants of a ProductGroup are each matched once', () => 
     ])
   )
 })
+
+test('large pages: a large node that many entries refer to is not copied for each', () => {
+  // Every offer of the product is a { @id } reference to one Offer with as many properties as there are references.
+  assertLinear(checkProducts, 500, (n) => {
+    const offer = Object.fromEntries([
+      ['@type', 'Offer'],
+      ['@id', '#o'],
+      ...Array.from({ length: n }, (_, i) => [`k${i}`, 1])
+    ])
+    const references = Array.from({ length: n }, () => ({ '@id': '#o' }))
+    return jsonLd([offer, { '@type': 'Product', name: 'X', offers: references }])
+  })
+})

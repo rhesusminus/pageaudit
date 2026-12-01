@@ -20,8 +20,14 @@ const givenItem = (value) =>
   typeof value === 'string' ? value.trim() !== '' : isObject(value) && Object.keys(value).length > 0
 const given = (value) => (Array.isArray(value) ? value.some(givenItem) : givenItem(value))
 const idOf = (node) => (typeof node['@id'] === 'string' ? node['@id'] : null)
-// An object written inline or as a { @id } reference to another node of the page, followed one step.
-const resolved = (entry, byId) => ({ ...byId.get(idOf(entry)), ...entry })
+// An object written inline or as a { @id } reference to another node of the page, followed one step, its own
+// properties winning. The node it refers to is its prototype rather than copied into it, so a large node that many
+// entries refer to is not copied for each. The properties are defined, not assigned, so a "__proto__" key from
+// JSON.parse stays a property.
+function resolved(entry, byId) {
+  const target = byId.get(idOf(entry))
+  return target ? Object.defineProperties(Object.create(target), Object.getOwnPropertyDescriptors(entry)) : entry
+}
 
 const isProduct = (node) => typesOf(node).some((type) => type === 'Product' || type === 'ProductGroup')
 const isGroup = (node) => typesOf(node).includes('ProductGroup')
