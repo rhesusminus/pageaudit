@@ -1,12 +1,8 @@
 // The audits table: queue, claim, save, get and delete.
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { AUDIT_ERROR } from '../api/audit-errors.js'
-import type { auditOnePage } from '../api/audit-page.js'
-import { buildReport } from '../report.js'
 
 export type Db = DatabaseSync
-export type AuditResult = Awaited<ReturnType<typeof auditOnePage>>
 type AuditStatus = 'running' | 'completed' | 'failed' | 'queued'
 
 type AuditRow = {
@@ -37,32 +33,19 @@ export function queueAudit(db: Db, url: string) {
 // How many times an audit is started before an interruption fails it rather than queueing it again.
 const MAX_ATTEMPTS = 3
 
-// One worker per database, so any 'running' row at startup was interrupted.
-export function recoverInterruptedAudits(db: Db) {
+// One worker per database, so any 'running' row at startup was interrupted. `error` is what an audit that has used up
+// its attempts stores.
+export function recoverInterruptedAudits(db: Db, error: string) {
   db.prepare(
     `UPDATE audits
      SET status = CASE WHEN attempts >= ?1 THEN 'failed' ELSE 'queued' END,
          error  = CASE WHEN attempts >= ?1 THEN ?2 ELSE error END
      WHERE status = 'running'`
-  ).run(MAX_ATTEMPTS, AUDIT_ERROR.interrupted)
+  ).run(MAX_ATTEMPTS, error)
 }
 
 // SQLite's CURRENT_TIMESTAMP, which created_at holds, is "YYYY-MM-DD HH:MM:SS" in UTC. As an ISO 8601 date-time.
 export const isoTime = (sqliteTime: string) => `${sqliteTime.replace(' ', 'T')}Z`
-
-// What a completed audit stores and GET /audits/:id returns: the JSON report of its one page, as the CLI writes it
-// (schema/report.schema.json), never the runner's page with its internal fields.
-// A result without `origins` is one stored before the site checks ran, see storedResult().
-type StoredAudit = { page: AuditResult['page']; site: AuditResult['site']; origins?: AuditResult['origins'] }
-const reportOf = ({ page, site, origins }: StoredAudit, now?: Date) =>
-  buildReport({ pages: [page], site, origins, now })
-
-// Older versions stored the runner's page itself. It holds everything the report is built from, so it becomes one
-// when it is read. The time it was made was not kept, so the report says the time the audit was queued.
-function storedResult(result: string, createdAt: string) {
-  const stored = JSON.parse(result)
-  return 'schemaVersion' in stored ? stored : reportOf({ page: stored, site: [] }, new Date(isoTime(createdAt)))
-}
 
 export function getAudit(db: Db, id: string) {
   const row = db.prepare('SELECT * FROM audits WHERE id = ?').get(id) as AuditRow | undefined
@@ -73,7 +56,7 @@ export function getAudit(db: Db, id: string) {
 
   return {
     ...row,
-    result: row.result === null ? null : storedResult(row.result, row.created_at)
+    result: row.result === null ? null : JSON.parse(row.result)
   }
 }
 
@@ -120,11 +103,12 @@ export function failAudit(db: Db, id: string, error: string) {
   ).run(error, id)
 }
 
-export function completeAudit(db: Db, id: string, result: AuditResult) {
+// `report` is what GET /audits/:id returns, see auditReport() in api/audit-report.ts.
+export function completeAudit(db: Db, id: string, report: object) {
   db.prepare(
     `UPDATE audits
      SET status = 'completed', result = ?
      WHERE id = ?
        AND status = 'running'`
-  ).run(JSON.stringify(reportOf(result)), id)
+  ).run(JSON.stringify(report), id)
 }

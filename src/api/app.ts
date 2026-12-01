@@ -13,6 +13,8 @@ import {
 import { ASSETS_PREFIX, sendPage, webPages } from '../web/plugin.ts'
 import { missingPage, unknownHostPage } from '../web/status.js'
 import { answersTo, sentHost } from './allowed-host.ts'
+import { AUDIT_ERROR } from './audit-errors.js'
+import { type AuditResult, auditReport } from './audit-report.ts'
 import { errorStatus } from './error-status.ts'
 import { routes } from './routes.ts'
 import { startAuditWorker } from './worker.ts'
@@ -44,6 +46,9 @@ const sendError = (
   request.headers.accept?.includes('text/html')
     ? sendPage(reply, statusCode, page())
     : reply.code(statusCode).send({ error })
+
+// A completed audit is stored as its report.
+const saveReport = (db: Db, id: string, result: AuditResult) => completeAudit(db, id, auditReport(result))
 
 export function build(
   opts: FastifyServerOptions = {},
@@ -113,8 +118,12 @@ export function build(
   })
 
   app.addHook('onReady', async () => {
-    recoverInterruptedAudits(db)
-    worker = startAuditWorker(app, { claimNextAudit, completeAudit, failAudit }, { allowPrivateDestinations })
+    recoverInterruptedAudits(db, AUDIT_ERROR.interrupted)
+    worker = startAuditWorker(
+      app,
+      { claimNextAudit, completeAudit: saveReport, failAudit },
+      { allowPrivateDestinations }
+    )
   })
 
   // Finish using SQLite before the onClose hook closes it.

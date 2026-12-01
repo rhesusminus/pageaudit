@@ -1,8 +1,9 @@
 // Runs queued audits one at a time.
 import type { FastifyInstance } from 'fastify'
-import type { AuditResult, Db } from '../db/database.ts'
+import type { Db } from '../db/database.ts'
 import { AUDIT_ERROR } from './audit-errors.js'
 import { auditOnePage } from './audit-page.js'
+import type { AuditResult } from './audit-report.ts'
 import { fetchPublicPage, loadPublicRobots } from './public-destination.js'
 
 type AuditJob = { id: string; url: string }
