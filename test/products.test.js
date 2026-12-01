@@ -282,6 +282,19 @@ test('conflicting-product-data: values only one node gives, and different produc
   )
 })
 
+test('conflicting-product-data: nodes that share nothing are one product when a third node shares with each', () => {
+  const offer = (price) => ({ '@type': 'Offer', price, priceCurrency: 'EUR' })
+  const joined = issues(
+    { '@type': 'Product', '@id': '#a', offers: offer(5) },
+    { '@type': 'Product', url: 'https://a.test/p', offers: offer(6) },
+    { '@type': 'Product', '@id': '#a', url: 'https://a.test/p', name: 'Serum', offers: offer(7) }
+  )
+  assert.deepEqual(
+    joined.filter((i) => i.type === 'conflicting-product-data').map((i) => i.message),
+    ['3 Product nodes for "Serum" disagree on price (5 vs 6 vs 7)']
+  )
+})
+
 test('products: a page with more offers than a function takes arguments keeps its facts', () => {
   const offers = Array.from({ length: 200000 }, (_, i) => ({ price: (i % 50) + 1 }))
   const [found] = products({ '@type': 'Product', name: 'X', offers })

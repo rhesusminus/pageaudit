@@ -20,8 +20,14 @@ const givenItem = (value) =>
   typeof value === 'string' ? value.trim() !== '' : isObject(value) && Object.keys(value).length > 0
 const given = (value) => (Array.isArray(value) ? value.some(givenItem) : givenItem(value))
 const idOf = (node) => (typeof node['@id'] === 'string' ? node['@id'] : null)
-// An object written inline or as a { @id } reference to another node of the page, followed one step.
-const resolved = (entry, byId) => ({ ...byId.get(idOf(entry)), ...entry })
+// An object written inline or as a { @id } reference to another node of the page, followed one step, its own
+// properties winning. The node it refers to is its prototype rather than copied into it, so a large node that many
+// entries refer to is not copied for each. The properties are defined, not assigned, so a "__proto__" key from
+// JSON.parse stays a property.
+function resolved(entry, byId) {
+  const target = byId.get(idOf(entry))
+  return target ? Object.defineProperties(Object.create(target), Object.getOwnPropertyDescriptors(entry)) : entry
+}
 
 const isProduct = (node) => typesOf(node).some((type) => type === 'Product' || type === 'ProductGroup')
 const isGroup = (node) => typesOf(node).includes('ProductGroup')
@@ -82,35 +88,44 @@ function rating(node) {
   return value === null ? null : { value, count: amount(aggregate.reviewCount) ?? amount(aggregate.ratingCount) }
 }
 
-// Where the shipping or return details are: on an offer, on the Organization (Google reads them there too, usually
-// from the home page), or nowhere on this page. `orgKey` is the Organization property.
-function policyPlace(offers, offerKey, orgKey, nodes) {
+// Whether an Organization of the page gives `key`. Google reads shipping and return details there too, usually from
+// the home page. Read once for the page, not for each product.
+const organizationGives = (nodes, key) => nodes.some((node) => isOrganization(node) && given(node[key]))
+
+// Where the shipping or return details are: on an offer, on the Organization, or nowhere on this page.
+function policyPlace(offers, offerKey, onOrganization) {
   if (offers.some((offer) => given(offer[offerKey]))) return 'offer'
-  return nodes.some((node) => isOrganization(node) && given(node[orgKey])) ? 'organization' : null
+  return onOrganization ? 'organization' : null
 }
 
+const groupOf = (node, byId) => byId.get(objects(node.isVariantOf).map(idOf)[0])
+
 // The variants of each ProductGroup on the page: its hasVariant entries, inline or { @id } references, and the
-// Products whose isVariantOf refers to it.
+// Products whose isVariantOf refers to it. A Product the group already lists by @id is not added again.
 function variantsByGroup(nodes, byId) {
-  const groups = new Map(nodes.filter(isGroup).map((group) => [group, []]))
-  for (const [group, variants] of groups) {
-    for (const entry of objects(group.hasVariant)) variants.push(resolved(entry, byId))
+  const groups = new Map()
+  const listed = new Map()
+  for (const group of nodes.filter(isGroup)) {
+    const variants = objects(group.hasVariant).map((entry) => resolved(entry, byId))
+    groups.set(group, variants)
+    listed.set(group, new Set(variants.map(idOf).filter(Boolean)))
   }
   for (const node of nodes.filter((n) => isProduct(n) && !isGroup(n))) {
-    const group = byId.get(objects(node.isVariantOf).map(idOf)[0])
-    if (groups.has(group) && !groups.get(group).some((variant) => idOf(variant) && idOf(variant) === idOf(node))) {
-      groups.get(group).push(node)
-    }
+    const group = groupOf(node, byId)
+    const id = idOf(node)
+    if (!groups.has(group) || (id && listed.get(group).has(id))) continue
+    groups.get(group).push(node)
+    if (id) listed.get(group).add(id)
   }
   return groups
 }
 
 // A Product that is a variant of a ProductGroup on the page is read as part of its group, not as a product of its own.
-function isVariant(node, groups, byId) {
+// `variantIds` are the @ids of the variants of every group.
+function isVariant(node, groups, variantIds, byId) {
   if (isGroup(node)) return false
   const id = idOf(node)
-  const group = byId.get(objects(node.isVariantOf).map(idOf)[0])
-  return groups.has(group) || [...groups.values()].some((variants) => id && variants.some((v) => idOf(v) === id))
+  return groups.has(groupOf(node, byId)) || Boolean(id && variantIds.has(id))
 }
 
 // The address that names a product. Shopify adds ?variant= for a variant of the same product, other parameters, such
@@ -131,7 +146,8 @@ const first = (members, read) => members.map(read).find(Boolean) ?? null
 
 // One product of the page with its variants, as the facts describe it, plus what the checks need beyond that:
 // `id` and `url` to tell two nodes of one product from two products, and its offers, each checked on its own.
-function describe(node, variants, nodes, byId) {
+// `organization` says whether an Organization of the page gives shipping and return details.
+function describe(node, variants, byId, organization) {
   const members = [node, ...variants]
   const offers = members.flatMap((member) => objects(member.offers).map((offer) => resolved(offer, byId)))
   // Shopify themes write the sku and barcode of each variant on its offer.
@@ -154,8 +170,8 @@ function describe(node, variants, nodes, byId) {
       mpn: first(withOffers, (item) => textValue(item.mpn)),
       image: first(members, (member) => imageUrl(member.image)),
       offers: offerSummary(offers),
-      shipping: policyPlace(offers, 'shippingDetails', 'hasShippingService', nodes),
-      returnPolicy: policyPlace(offers, 'hasMerchantReturnPolicy', 'hasMerchantReturnPolicy', nodes),
+      shipping: policyPlace(offers, 'shippingDetails', organization.shipping),
+      returnPolicy: policyPlace(offers, 'hasMerchantReturnPolicy', organization.returnPolicy),
       rating: rating(node)
     }
   }
@@ -168,9 +184,14 @@ function products(all) {
   const nodes = all.filter((node) => typesOf(node).length > 0)
   const byId = idIndex(all)
   const groups = variantsByGroup(nodes, byId)
+  const variantIds = new Set([...groups.values()].flat().map(idOf).filter(Boolean))
+  const organization = {
+    shipping: organizationGives(nodes, 'hasShippingService'),
+    returnPolicy: organizationGives(nodes, 'hasMerchantReturnPolicy')
+  }
   return nodes
-    .filter((node) => isProduct(node) && !isVariant(node, groups, byId))
-    .map((node) => describe(node, groups.get(node) ?? [], nodes, byId))
+    .filter((node) => isProduct(node) && !isVariant(node, groups, variantIds, byId))
+    .map((node) => describe(node, groups.get(node) ?? [], byId, organization))
 }
 
 // What the Product markup of the page says, at most MAX_PRODUCTS products.
@@ -181,19 +202,31 @@ export const pageProducts = ($) =>
 
 const sameName = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase()
 
-// Two nodes are one product when they share an @id, a url or a name, such as the theme's Product and the one a
-// reviews app adds.
-const sameProduct = (a, b) =>
-  Boolean(a.id && a.id === b.id) || Boolean(a.url && a.url === b.url) || sameName(a.fact.name, b.fact.name)
+// What makes two nodes one product: a shared @id, url or name, such as the theme's Product and the one a reviews app
+// adds. A name is compared without case.
+const productKeys = ({ id, url, fact }) =>
+  [id && `id ${id}`, url && `url ${url}`, fact.name && `name ${fact.name.toLowerCase()}`].filter(Boolean)
 
-// The products of the page with the nodes of each one together.
+// The products of the page with the nodes of each one together, in the order each product first appears. Nodes that
+// share a key are joined, and so are nodes joined through a third one. Each node points at a node of its product, and
+// the root of those pointers names the product, so the nodes are grouped in one pass however many there are.
 function byProduct(list) {
-  let groups = []
-  for (const product of list) {
-    const joined = groups.filter((group) => group.some((other) => sameProduct(product, other)))
-    groups = [...groups.filter((group) => !joined.includes(group)), [...joined.flat(), product]]
+  const parent = list.map((_, i) => i)
+  const root = (i) => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
   }
-  return groups
+  const firstWithKey = new Map()
+  list.forEach((product, i) => {
+    for (const key of productKeys(product)) {
+      if (firstWithKey.has(key)) parent[root(i)] = root(firstWithKey.get(key))
+      else firstWithKey.set(key, i)
+    }
+  })
+  return [...Map.groupBy(list, (_, i) => root(i)).values()]
 }
 
 // The nodes with offers of the product a page is about, when it is about one: every product node is the same
@@ -267,10 +300,10 @@ function siteNames($, all) {
 }
 
 // The brand of a store's own products is often the store, so this is only a hint. On Shopify the brand is the
-// vendor, which is the store name until it is set.
-function brandIsSite($, all, product) {
+// vendor, which is the store name until it is set. `names` are the names of the site.
+function brandIsSite(names, product) {
   const brand = product.fact.brand
-  if (!brand || !siteNames($, all).some((name) => sameName(name, brand))) return []
+  if (!brand || !names.some((name) => sameName(name, brand))) return []
   return [
     seoIssue({
       type: 'product-brand-is-site',
@@ -313,20 +346,26 @@ function conflicts(nodes) {
 }
 
 // Two nodes of one product with the same gaps give one issue.
-const distinct = (issues) =>
-  issues.filter(
-    (issue, i) => issues.findIndex((other) => other.type === issue.type && other.message === issue.message) === i
-  )
+function distinct(issues) {
+  const seen = new Set()
+  return issues.filter((issue) => {
+    const key = `${issue.type}\n${issue.message}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 
 // Checks of the Product markup. Conflicts are looked for on any page, the other checks only run on a page about one
 // product.
 export function checkProducts($) {
   const all = pageObjects($)
   const groups = byProduct(products(all))
+  const names = siteNames($, all)
   const single = soleProductNodes(groups).flatMap((product) => [
     ...offerIncomplete(product),
     ...detailsMissing(product),
-    ...brandIsSite($, all, product)
+    ...brandIsSite(names, product)
   ])
   return [...distinct(single), ...groups.flatMap(conflicts)]
 }

@@ -7,6 +7,7 @@ import { checkHeadings } from '../src/checks/page/headings.js'
 import { checkImages } from '../src/checks/page/images.js'
 import { extractFacts } from '../src/checks/page/index.js'
 import { checkLinks } from '../src/checks/page/links.js'
+import { checkProducts } from '../src/checks/page/products.js'
 import { snippet } from '../src/checks/snippet.js'
 import { parse } from '../src/parse.js'
 
@@ -210,4 +211,58 @@ test('large pages: nested h1s each keep only the start of their text as a fact',
   const words = (n) => repeat(n, () => '<i>word</i> ')
   const h1s = (n) => `${repeat(n / 50, (i) => `<h1 id="t${i}"><span>`)}${words(n)}${'</span></h1>'.repeat(n / 50)}`
   assertLinear(($) => extractFacts($, 'https://a.test/'), 3000, h1s)
+})
+
+const jsonLd = (graph) => `<script type="application/ld+json">${JSON.stringify({ '@graph': graph })}</script>`
+const productNode = (i, fields) => ({
+  '@type': 'Product',
+  '@id': `#p${i}`,
+  offers: { '@type': 'Offer', price: '1' },
+  ...fields
+})
+
+test('large pages: many products are told apart and read for shipping and returns in one pass', () => {
+  // No offer gives shipping or returns, so each product looks for an Organization that does.
+  assertLinear(checkProducts, 300, (n) =>
+    jsonLd(Array.from({ length: n }, (_, i) => productNode(i, { name: `P${i}`, url: `https://a.test/p${i}` })))
+  )
+})
+
+test('large pages: many nodes of one product are checked against the site name once', () => {
+  const organization = { '@type': 'Organization', name: 'Shop' }
+  assertLinear(checkProducts, 300, (n) =>
+    jsonLd([organization, ...Array.from({ length: n }, (_, i) => productNode(i, { name: 'P', brand: 'Shop' }))])
+  )
+})
+
+test('large pages: the variants of a ProductGroup are each matched once', () => {
+  // The variants name the group with isVariantOf, and as many other products are not variants of it.
+  const group = { '@type': 'ProductGroup', '@id': '#g', name: 'G', hasVariant: [] }
+  assertLinear(checkProducts, 300, (n) =>
+    jsonLd([
+      group,
+      ...Array.from({ length: n }, (_, i) => productNode(i, { isVariantOf: { '@id': '#g' } })),
+      ...Array.from({ length: n }, (_, i) => productNode(n + i, { name: `P${i}` }))
+    ])
+  )
+  // The group lists its variants with hasVariant, and as many other products are not among them.
+  assertLinear(checkProducts, 300, (n) =>
+    jsonLd([
+      { ...group, hasVariant: Array.from({ length: n }, (_, i) => ({ '@id': `#v${i}` })) },
+      ...Array.from({ length: n }, (_, i) => productNode(i, { name: `P${i}` }))
+    ])
+  )
+})
+
+test('large pages: a large node that many entries refer to is not copied for each', () => {
+  // Every offer of the product is a { @id } reference to one Offer with as many properties as there are references.
+  assertLinear(checkProducts, 500, (n) => {
+    const offer = Object.fromEntries([
+      ['@type', 'Offer'],
+      ['@id', '#o'],
+      ...Array.from({ length: n }, (_, i) => [`k${i}`, 1])
+    ])
+    const references = Array.from({ length: n }, () => ({ '@id': '#o' }))
+    return jsonLd([offer, { '@type': 'Product', name: 'X', offers: references }])
+  })
 })
