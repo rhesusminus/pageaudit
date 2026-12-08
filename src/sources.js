@@ -38,6 +38,7 @@ export const SOURCES = {
     'https://blogs.bing.com/webmaster/september-2023/Announcing-new-options-for-webmasters-to-control-usage-of-their-content-in-Bing-Chat',
   formLabels: 'https://www.w3.org/WAI/tutorials/forms/labels/',
   linkPurpose: 'https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context.html',
+  nameRoleValue: 'https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html',
   landmarks: 'https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions/',
   htmlId: 'https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/id',
   mixedContent: 'https://web.dev/articles/what-is-mixed-content',

@@ -99,6 +99,20 @@ test('large pages: evidence for sibling fields counts the siblings once', () => 
   assertLinear(checkA11y, 4000, (n) => repeat(n, () => '<input>'))
 })
 
+test('large pages: nested unnamed role=button elements do not each rescan the leaves inside them', () => {
+  const depth = 200
+  const leaves = '<b></b>'.repeat(40000)
+  // An id keeps each selector short so only the button check's subtree walks are measured.
+  const shallow = `<main><div id="b0" role="button">${leaves}</div>${repeat(depth - 1, (i) => `<div id="b${i + 1}" role="button"></div>`)}</main>`
+  const deep = `<main>${repeat(depth, (i) => `<div id="b${i}" role="button">`)}${leaves}${'</div>'.repeat(depth)}</main>`
+  const [flatTime, deepTime] = fastestTimes(checkA11y, shallow, deep, parse)
+  const ratio = deepTime / flatTime
+  assert.ok(
+    ratio < MAX_DEPTH_RATIO,
+    `${depth} nested role=button elements took ${ratio.toFixed(1)} times as long as shallow ones (${flatTime.toFixed(1)} ms, ${deepTime.toFixed(1)} ms)`
+  )
+})
+
 test('large pages: aria-labelledby references are each looked up once', () => {
   assertLinear(checkLinks, 3000, (n) =>
     repeat(n, (i) => `<span id="l${i}">Item</span><a href="/${i}" aria-labelledby="l${i}"></a>`)

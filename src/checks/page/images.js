@@ -28,7 +28,7 @@ const unnamedLinkImage = perElement(($, link) => {
 
 // True when the image is the only content of a link/button, so an empty alt leaves it with no accessible name.
 function isOnlyLinkContent($, el) {
-  const link = $(el).closest('a, button').get(0)
+  const link = $(el).parent().closest('a, button, [role="button" i]').get(0)
   return link !== undefined && unnamedLinkImage($, link) === el
 }
 

@@ -100,6 +100,16 @@ export function visibleImages(el) {
   return images
 }
 
+const hasVisibleImageNode = perElement((_, node) => {
+  if (node.type !== 'tag' || isHidden(node)) return false
+  if (node.name === 'img') return true
+  return node.children.some((child) => hasVisibleImageNode(null, child))
+})
+
+// True when an element holds an image that is not explicitly hidden, cached per node so nested elements do not
+// rescan the same subtree.
+export const hasVisibleImage = (el) => el.children.some((child) => hasVisibleImageNode(null, child))
+
 // `images: false` leaves image alt out, for the check that reports images on their own.
 // `content: false` ignores what is inside the element, for form fields whose content is not a name.
 export function accessibleName($, el, { images = true, content = true } = {}) {

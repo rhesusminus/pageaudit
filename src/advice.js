@@ -316,6 +316,11 @@ export const ADVICE = {
     why: 'Screen reader users hear only "edit text" and cannot tell what to enter. A placeholder is not a label, and clicking the label text cannot focus the field.',
     fix: 'Add a visible <label> linked to the field, or an aria-label where no visible text fits.'
   },
+  'button-no-name': {
+    title: 'A button has no name',
+    why: 'A button with no text, or only an icon without a description, is announced as just "button", so screen reader users cannot tell what it does.',
+    fix: 'Give the button text, an aria-label, a linked label or an icon title that says what it does.'
+  },
   'link-no-name': {
     title: 'A link has no name',
     why: 'A link with no text, or only an icon without a description, is announced as just "link", so screen reader users cannot tell where it goes.',
