@@ -112,12 +112,13 @@ export async function loadStatusEvents() {
 
 // Loaded on demand: Lighthouse is heavy and most runs never use it.
 async function loadDefaults() {
-  const [{ default: lighthouse }, { launch }, events] = await Promise.all([
+  const [{ default: lighthouse }, { launch }, events, { default: desktopConfig }] = await Promise.all([
     import('lighthouse'),
     import('chrome-launcher'),
-    loadStatusEvents()
+    loadStatusEvents(),
+    import('lighthouse/core/config/desktop-config.js')
   ])
-  return { lighthouse, launch, events }
+  return { lighthouse, launch, events, desktopConfig }
 }
 
 // The status messages that start a phase worth showing, by prefix, in the order Lighthouse sends them, with how far
@@ -143,8 +144,9 @@ export function phaseOf(message) {
   return text ? { text, progress } : null
 }
 
-async function runOnce(url, { lighthouse, port }) {
-  const result = await lighthouse(url, { port, output: 'json', logLevel: 'silent', onlyCategories: CATEGORIES })
+async function runOnce(url, { lighthouse, port, config }) {
+  const flags = { port, output: 'json', logLevel: 'silent', onlyCategories: CATEGORIES }
+  const result = config ? await lighthouse(url, flags, config) : await lighthouse(url, flags)
   if (!result?.lhr) throw new Error('no result')
   if (result.lhr.runtimeError) throw new Error(result.lhr.runtimeError.message)
   return result.lhr
@@ -186,13 +188,13 @@ export function screenshotsOf(lhr) {
 // Runs the page `runs` times, one after another, and keeps the run in the middle by performance score. Scores and
 // metrics then come from the same run. A failed run is dropped. Only when every run fails is it an error, and a
 // result that cannot be read is an error too instead of an exception.
-async function auditOne(url, { lighthouse, port, runs, onRun, withScreenshots }) {
+async function auditOne(url, { lighthouse, port, config, runs, onRun, withScreenshots }) {
   const lhrs = []
   let failure
   for (let i = 0; i < runs; i++) {
     onRun(i + 1)
     try {
-      lhrs.push(await runOnce(url, { lighthouse, port }))
+      lhrs.push(await runOnce(url, { lighthouse, port, config }))
     } catch (err) {
       failure = err
     }
@@ -227,49 +229,63 @@ function phaseReporter(onStatus) {
   }
 }
 
+// Fills in any runner pieces the caller did not inject, only loading defaults when something is missing.
+async function resolveRunner({ launch, lighthouse, events, desktopConfig, load, device }) {
+  const needsDesktop = device === 'desktop' && !desktopConfig
+  const defaults = launch && lighthouse && !needsDesktop ? {} : await load()
+  return {
+    launch: launch ?? defaults.launch,
+    lighthouse: lighthouse ?? defaults.lighthouse,
+    events: events ?? defaults.events,
+    config: device === 'desktop' ? (desktopConfig ?? defaults.desktopConfig) : undefined
+  }
+}
+
 // Runs Lighthouse for every URL, one at a time in a single Chrome: parallel runs
 // compete for the CPU and skew each other's performance numbers. Never throws, each
-// entry is { summary } or { error }, in input order. `runs` is how many times each page is run. `onStatus(phase, run)`
-// is called when the current page enters a new phase, with the run it is on. The phase is { text, progress } as from
-// phaseOf. `onScreenshots(url, shots)` is called after each page's run with its decoded screenshots so they are never
-// all held in memory; without it nothing is decoded. `launch`, `lighthouse`, `events` (the emitter of Lighthouse's
-// status messages) and `load` can be injected so tests do not need Chrome.
+// entry is { summary } or { error }, in input order. `runs` is how many times each page is run. `device` is
+// 'mobile' (default) or 'desktop'. `onStatus(phase, run)` is called when the current page enters a new phase, with
+// the run it is on. The phase is { text, progress } as from phaseOf. `onScreenshots(url, shots)` is called after
+// each page's run with its decoded screenshots so they are never all held in memory; without it nothing is decoded.
+// `launch`, `lighthouse`, `events` (the emitter of Lighthouse's status messages), `desktopConfig` and `load` can be
+// injected so tests do not need Chrome.
 export async function runLighthouse(
   urls,
   {
     launch,
     lighthouse,
     events,
+    desktopConfig,
     load = loadDefaults,
     onProgress = () => {},
     onStatus = () => {},
     onScreenshots,
-    runs = 1
+    runs = 1,
+    device = 'mobile'
   } = {}
 ) {
   let chrome
+  let runner
   const fail = (message) => urls.map(() => ({ error: message }))
   try {
-    const defaults = launch && lighthouse ? {} : await load()
-    launch ??= defaults.launch
-    lighthouse ??= defaults.lighthouse
-    events ??= defaults.events
+    runner = await resolveRunner({ launch, lighthouse, events, desktopConfig, load, device })
   } catch (err) {
     return fail(`Could not load Lighthouse: ${err.message}`)
   }
   try {
-    chrome = await launch({ chromeFlags: ['--headless'] })
+    chrome = await runner.launch({ chromeFlags: ['--headless'] })
   } catch (err) {
     return fail(`Could not start Chrome: ${err.message}`)
   }
   const { listener, onRun } = phaseReporter(onStatus)
-  events?.on('status', listener)
+  runner.events?.on('status', listener)
   try {
     const results = []
     for (const url of urls) {
       const { result, shots } = await auditOne(url, {
-        lighthouse,
+        lighthouse: runner.lighthouse,
         port: chrome.port,
+        config: runner.config,
         runs,
         onRun,
         withScreenshots: Boolean(onScreenshots)
@@ -280,7 +296,7 @@ export async function runLighthouse(
     }
     return results
   } finally {
-    events?.off('status', listener)
+    runner.events?.off('status', listener)
     // A Chrome that already died must not throw away the results. chrome-launcher's
     // kill() is synchronous while other launchers return a promise, so await either.
     try {
