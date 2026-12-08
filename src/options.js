@@ -58,8 +58,8 @@ Options:
   --digest <path>      also write a short form of the JSON report, for Claude to read first on a large audit
   --content <dir>      also write the main content of each page as Markdown, one file per page, for Claude to
                        judge what the pages say. Pages Lighthouse runs on also get a phone-sized viewport
-                       screenshot and a full-page screenshot (WebP, low quality, at most 16383 px tall; mobile
-                       only today)
+                       screenshot (JPEG) and a full-page screenshot (WebP, low quality, at most 16383 px tall),
+                       mobile only today
   --html <path>        also write a report for customers as one self-contained HTML file
   --title <text>       report title in the HTML report (default "${DEFAULT_TITLE}")
   --client <name>      client name shown in the HTML report

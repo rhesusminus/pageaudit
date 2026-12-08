@@ -3,7 +3,7 @@ import { SOURCES } from '../../sources.js'
 import { withEvidence } from '../evidence.js'
 import { perElement } from '../per-element.js'
 import { snippet } from '../snippet.js'
-import { accessibleName, namedByScript, visibleImages } from './accname.js'
+import { accessibleName, namedByScript, visibleImagesIn } from './accname.js'
 import { isBound } from './bindings.js'
 
 const GENERIC_NAME = /^(img|image|pic|picture|photo|dsc|dscn|untitled|screenshot)[-_ ]?\d*$/i
@@ -22,8 +22,8 @@ function fileName(src) {
 // every image in it asks.
 const unnamedLinkImage = perElement(($, link) => {
   if (accessibleName($, link, { images: false }) || namedByScript($, link, { images: false })) return undefined
-  const images = visibleImages(link)
-  return images.every((img) => ($(img).attr('alt') ?? '').trim() === '' && !isBound(img, 'alt')) ? images[0] : undefined
+  const { first, allEmptyAlt } = visibleImagesIn(link)
+  return allEmptyAlt ? first : undefined
 })
 
 // True when the image is the only content of a link/button, so an empty alt leaves it with no accessible name.
