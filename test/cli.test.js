@@ -1231,6 +1231,54 @@ test('cli: pages sharing a final URL each get screenshots in --content', async (
   assert.equal((await readdir(contentDir)).length, 6)
 })
 
+test('cli: --lighthouse-device both and desktop write desktop screenshots and list them in the report', async (t) => {
+  const dir = await tempDir(t)
+  const contentDir = join(dir, 'content')
+  const out = join(dir, 'report.json')
+  const args = [
+    fixtureUrl('good.html'),
+    '--lighthouse',
+    '--lighthouse-device',
+    'both',
+    '--content',
+    contentDir,
+    '--out',
+    out,
+    '--json'
+  ]
+  const { code, stderr } = await runCli(t, args, { lighthouse: lighthouseWithShots() })
+  assert.equal(code, 0)
+  assert.match(stderr, /1 file, 4 screenshots/)
+  assert.deepEqual((await readdir(contentDir)).sort(), [
+    'fixtures.test_good.html.desktop-full.webp',
+    'fixtures.test_good.html.desktop-viewport.jpg',
+    'fixtures.test_good.html.full.webp',
+    'fixtures.test_good.html.md',
+    'fixtures.test_good.html.viewport.jpg'
+  ])
+  const report = JSON.parse(await readFile(out, 'utf8'))
+  assert.deepEqual(report.pages[0].screenshots, {
+    viewport: join('content', 'fixtures.test_good.html.viewport.jpg'),
+    fullPage: join('content', 'fixtures.test_good.html.full.webp')
+  })
+  assert.deepEqual(report.pages[0].desktopScreenshots, {
+    viewport: join('content', 'fixtures.test_good.html.desktop-viewport.jpg'),
+    fullPage: join('content', 'fixtures.test_good.html.desktop-full.webp')
+  })
+
+  // Desktop-only run has desktopScreenshots and no screenshots.
+  t.mock.restoreAll()
+  const desktopDir = join(dir, 'desktop')
+  const { stdout } = await runCli(
+    t,
+    [fixtureUrl('good.html'), '--lighthouse', '--lighthouse-device', 'desktop', '--content', desktopDir, '--json'],
+    { lighthouse: lighthouseWithShots() }
+  )
+  const desktopReport = JSON.parse(stdout)
+  assert.equal('screenshots' in desktopReport.pages[0], false)
+  assert.ok(desktopReport.pages[0].desktopScreenshots.viewport.endsWith('fixtures.test_good.html.desktop-viewport.jpg'))
+})
+
 test('cli: a --content folder that cannot be written fails the run before the audit', async (t) => {
   const dir = await tempDir(t)
   await chmod(dir, 0o555)

@@ -130,7 +130,7 @@ async function runLighthouseDevice(targets, urls, { progress, runner, runs, devi
   const onScreenshots = writer
     ? async (finalUrl, shots) => {
         for (const page of targets) {
-          if (page.finalUrl === finalUrl) await writer.writeScreenshots(page.url, shots)
+          if (page.finalUrl === finalUrl) await writer.writeScreenshots(page.url, shots, device)
         }
       }
     : undefined
@@ -222,9 +222,9 @@ const relativeTo = (file, path) => relative(file ? dirname(resolve(file)) : proc
 const contentPathsFrom = (file, content) =>
   new Map([...(content?.files ?? [])].map(([url, path]) => [url, relativeTo(file, path)]))
 
-const screenshotPathsFrom = (file, content) =>
+const relativeScreenshots = (file, shots) =>
   new Map(
-    [...(content?.screenshots ?? [])].map(([url, { viewport, fullPage }]) => [
+    [...(shots ?? [])].map(([url, { viewport, fullPage }]) => [
       url,
       {
         viewport: viewport ? relativeTo(file, viewport) : null,
@@ -232,6 +232,11 @@ const screenshotPathsFrom = (file, content) =>
       }
     ])
   )
+
+const screenshotPathsFrom = (file, content) => ({
+  screenshotFiles: relativeScreenshots(file, content?.screenshots),
+  desktopScreenshotFiles: relativeScreenshots(file, content?.desktopScreenshots)
+})
 
 // Writes the --out, --digest and --html files and says where each one went, and where the --content files went, on
 // stderr so the JSON on stdout stays clean. Returns false after printing why when one failed.
@@ -242,7 +247,7 @@ async function writeFiles(options, report, { logo, content }) {
     const digest = buildDigest(report, {
       reportPath: reportPathFrom(options.digest, options.out),
       contentFiles: contentPathsFrom(options.digest, content),
-      screenshotFiles: screenshotPathsFrom(options.digest, content)
+      ...screenshotPathsFrom(options.digest, content)
     })
     files.push(['Digest', options.digest, `${JSON.stringify(digest, null, 2)}\n`])
   }
@@ -344,7 +349,7 @@ function auditReport(pages, { site, links, origins }, { inputs, options, content
     skipped: inputs.skipped,
     coverage: buildCoverage(options, inputs, { links, lighthouseRan }),
     contentFiles: contentPathsFrom(options.out, content),
-    screenshotFiles: screenshotPathsFrom(options.out, content)
+    ...screenshotPathsFrom(options.out, content)
   })
 }
 

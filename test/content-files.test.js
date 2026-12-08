@@ -119,7 +119,8 @@ test('contentWriter: stages each page, drops the content from it and moves the f
     message: `Page content written to ${dir} (1 file)`,
     ok: true,
     files: new Map([['https://a.test/x', join(dir, 'a.test_x.md')]]),
-    screenshots: new Map()
+    screenshots: new Map(),
+    desktopScreenshots: new Map()
   })
   assert.deepEqual(await readdir(dir), ['a.test_x.md'])
   assert.equal(await readFile(join(dir, 'a.test_x.md'), 'utf8'), 'X')
@@ -242,12 +243,17 @@ const SHOTS = {
   fullPage: { type: 'webp', data: Buffer.from('full-data') }
 }
 
-test('contentNames: a base counts as taken when a .viewport.* or .full.* file is in existing', () => {
+test('contentNames: a base counts as taken when a mobile or desktop screenshot file is in existing', () => {
   const names = contentNames(
-    ['https://a.test/x', 'https://a.test/y'],
-    new Set(['a.test_x.viewport.jpg', 'a.test_y.full.webp'])
+    ['https://a.test/x', 'https://a.test/y', 'https://a.test/z', 'https://a.test/w'],
+    new Set([
+      'a.test_x.viewport.jpg',
+      'a.test_y.full.webp',
+      'a.test_z.desktop-viewport.jpg',
+      'a.test_w.desktop-full.png'
+    ])
   )
-  assert.deepEqual([...names.values()], ['a.test_x-2.md', 'a.test_y-2.md'])
+  assert.deepEqual([...names.values()], ['a.test_x-2.md', 'a.test_y-2.md', 'a.test_z-2.md', 'a.test_w-2.md'])
 })
 
 test('contentWriter: writes screenshots with their .md file, replaces and removes earlier ones and keeps user images', async (t) => {
@@ -338,4 +344,52 @@ test('contentWriter: an earlier image stays if its .md file was replaced by a us
   await writeFile(join(dir, 'a.test_old.md'), 'mine now')
   assert.equal((await writer.finish()).ok, true)
   assert.deepEqual((await readdir(dir)).sort(), ['a.test_old.md', 'a.test_old.viewport.jpg', 'a.test_x.md'])
+})
+
+test('contentWriter: writes desktop screenshots, owns and cleans up earlier desktop images, and keeps foreign ones', async (t) => {
+  const dir = await tempDir(t)
+  // Owned earlier desktop images on x (replaced) and gone (removed), plus a foreign desktop image.
+  for (const [name, body] of [
+    ['a.test_x.md', markdown('https://a.test/x')],
+    ['a.test_x.desktop-viewport.jpg', 'old-dvp'],
+    ['a.test_x.desktop-full.png', 'old-dfull'],
+    ['a.test_gone.md', markdown('https://a.test/gone')],
+    ['a.test_gone.desktop-viewport.jpg', 'gone-dvp'],
+    ['a.test_user.desktop-viewport.jpg', 'mine']
+  ]) {
+    await writeFile(join(dir, name), body)
+  }
+  const { folder } = await prepared(dir)
+  assert.ok(folder.existing.has('a.test_user.desktop-viewport.jpg'))
+  assert.ok(folder.earlier.includes('a.test_x.desktop-viewport.jpg'))
+  assert.ok(folder.earlier.includes('a.test_gone.desktop-viewport.jpg'))
+
+  const writer = contentWriter(dir, ['https://a.test/x', 'https://a.test/user'], folder)
+  await writer.write({ url: 'https://a.test/x', content: markdown('https://a.test/x') })
+  await writer.write({ url: 'https://a.test/user', content: markdown('https://a.test/user') })
+  await writer.writeScreenshots('https://a.test/x', SHOTS, 'mobile')
+  await writer.writeScreenshots('https://a.test/x', SHOTS, 'desktop')
+
+  const outcome = await writer.finish()
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.message, `Page content written to ${dir} (2 files, 4 screenshots)`)
+  assert.deepEqual(outcome.screenshots.get('https://a.test/x'), {
+    viewport: join(dir, 'a.test_x.viewport.jpg'),
+    fullPage: join(dir, 'a.test_x.full.webp')
+  })
+  assert.deepEqual(outcome.desktopScreenshots.get('https://a.test/x'), {
+    viewport: join(dir, 'a.test_x.desktop-viewport.jpg'),
+    fullPage: join(dir, 'a.test_x.desktop-full.webp')
+  })
+  assert.deepEqual((await readdir(dir)).sort(), [
+    'a.test_user-2.md',
+    'a.test_user.desktop-viewport.jpg',
+    'a.test_x.desktop-full.webp',
+    'a.test_x.desktop-viewport.jpg',
+    'a.test_x.full.webp',
+    'a.test_x.md',
+    'a.test_x.viewport.jpg'
+  ])
+  assert.equal(await readFile(join(dir, 'a.test_user.desktop-viewport.jpg'), 'utf8'), 'mine')
+  assert.equal(await readFile(join(dir, 'a.test_x.desktop-viewport.jpg'), 'utf8'), 'vp-data')
 })

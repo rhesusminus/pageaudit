@@ -82,6 +82,7 @@ export const SCHEMA_VERSION = 1
  * @param {{ pages: object[], site: object[], origins?: object[], skipped?: object[], coverage?: object,
  *   contentFiles?: Map<string, string>,
  *   screenshotFiles?: Map<string, { viewport: string | null, fullPage: string | null }>,
+ *   desktopScreenshotFiles?: Map<string, { viewport: string | null, fullPage: string | null }>,
  *   now?: Date }} input
  */
 export function buildReport({
@@ -92,6 +93,7 @@ export function buildReport({
   coverage,
   contentFiles = new Map(),
   screenshotFiles = new Map(),
+  desktopScreenshotFiles = new Map(),
   now = new Date()
 }) {
   const issues = [...pages.flatMap((page) => page.issues), ...site]
@@ -111,6 +113,7 @@ export function buildReport({
       ...(contentFiles.has(url) ? { content: contentFiles.get(url) } : {}),
       // Only present for a page that got Lighthouse screenshots in the --content folder.
       ...(screenshotFiles.has(url) ? { screenshots: screenshotFiles.get(url) } : {}),
+      ...(desktopScreenshotFiles.has(url) ? { desktopScreenshots: desktopScreenshotFiles.get(url) } : {}),
       // Only present when Lighthouse ran for the page (--lighthouse, --lighthouse-page or a urls file marker).
       ...(lighthouse === undefined ? {} : { lighthouse: blocks[i] }),
       ...(lighthouseDesktop === undefined ? {} : { lighthouseDesktop: desktopBlocks[i] })

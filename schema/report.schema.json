@@ -248,7 +248,11 @@
         },
         "screenshots": {
           "$ref": "#/$defs/screenshots",
-          "description": "Only with --content and Lighthouse, for a page whose Markdown file was written: paths to the mobile viewport and full-page screenshots, relative to the report file (or to the working directory when the report was only printed). Added within schemaVersion 1."
+          "description": "Only with --content and mobile Lighthouse, for a page whose Markdown file was written: paths to the mobile viewport and full-page screenshots, relative to the report file (or to the working directory when the report was only printed). Added within schemaVersion 1."
+        },
+        "desktopScreenshots": {
+          "$ref": "#/$defs/screenshots",
+          "description": "Only with --content and desktop Lighthouse, for a page whose Markdown file was written: paths to the desktop viewport and full-page screenshots, relative to the report file (or to the working directory when the report was only printed). Added within schemaVersion 1."
         },
         "lighthouse": {
           "description": "Only present when the mobile Lighthouse run was asked for this page. Null when the run failed.",
@@ -261,7 +265,7 @@
       }
     },
     "screenshots": {
-      "description": "Mobile screenshots captured by Lighthouse in the --content folder, relative to the report file (or to the working directory when the report was only printed). Null for a missing one. Added within schemaVersion 1.",
+      "description": "Screenshots captured by Lighthouse in the --content folder, relative to the report file (or to the working directory when the report was only printed). Null for a missing one. Added within schemaVersion 1.",
       "type": "object",
       "additionalProperties": false,
       "required": ["viewport", "fullPage"],

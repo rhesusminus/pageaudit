@@ -7,17 +7,23 @@ import { sameFile } from './output.js'
 const MAX_NAME = 100
 // The start of the name of the hidden folder in the --content folder that holds the files of an audit until it is done.
 const STAGING = '.pageaudit-'
-const SCREENSHOT_SUFFIX = /\.(viewport|full)\.[^.]+$/i
-const SCREENSHOT_IMAGE = /^(.+)\.(viewport|full)\.(jpg|webp|png)$/i
-const SCREENSHOT_SLOTS = [
-  ['viewport', 'viewport'],
-  ['fullPage', 'full']
-]
+const SCREENSHOT_SUFFIX = /\.(?:desktop-)?(viewport|full)\.[^.]+$/i
+const SCREENSHOT_IMAGE = /^(.+)\.(?:desktop-)?(viewport|full)\.(jpg|webp|png)$/i
+const SCREENSHOT_SLOTS = {
+  mobile: [
+    ['viewport', 'viewport'],
+    ['fullPage', 'full']
+  ],
+  desktop: [
+    ['viewport', 'desktop-viewport'],
+    ['fullPage', 'desktop-full']
+  ]
+}
 
 const mdBase = (name) => name.slice(0, -3)
 const imageBase = (name) => SCREENSHOT_IMAGE.exec(name)?.[1] ?? null
 
-// The base a file in `existing` claims: a .md file or any .viewport.* / .full.* sibling, lowercased.
+// The base a file in `existing` claims: a .md file or any .(desktop-)viewport.* / .(desktop-)full.* sibling, lowercased.
 function takenBase(name) {
   const lower = name.toLowerCase()
   if (lower.endsWith('.md')) return mdBase(lower)
@@ -130,11 +136,25 @@ async function canReplace(dir, name, earlierSet, validOwners) {
 
 function stagedNames(staged, stagedShots) {
   const names = [...staged.values()]
-  for (const shots of stagedShots.values()) {
-    if (shots.viewport) names.push(shots.viewport)
-    if (shots.fullPage) names.push(shots.fullPage)
+  for (const map of [stagedShots.mobile, stagedShots.desktop]) {
+    for (const shots of map.values()) {
+      if (shots.viewport) names.push(shots.viewport)
+      if (shots.fullPage) names.push(shots.fullPage)
+    }
   }
   return names
+}
+
+async function moveShots(dir, staging, shots, movedNames) {
+  if (!shots) return null
+  const moved = { viewport: null, fullPage: null }
+  for (const slot of ['viewport', 'fullPage']) {
+    if (!shots[slot]) continue
+    await rename(join(staging, shots[slot]), join(dir, shots[slot]))
+    moved[slot] = join(dir, shots[slot])
+    movedNames.push(shots[slot])
+  }
+  return moved.viewport || moved.fullPage ? moved : null
 }
 
 // Moves the staged files and screenshots into the folder, replacing an earlier run's files, then removes the earlier
@@ -143,11 +163,12 @@ function stagedNames(staged, stagedShots) {
 async function moveIn(dir, staging, staged, stagedShots, earlier) {
   const files = new Map()
   const screenshots = new Map()
+  const desktopScreenshots = new Map()
   const earlierSet = new Set(earlier.map((name) => name.toLowerCase()))
   const validOwners = await validEarlierOwners(dir, earlier)
   for (const name of stagedNames(staged, stagedShots)) {
     if (!(await canReplace(dir, name, earlierSet, validOwners))) {
-      return { files, screenshots, problem: `Could not write ${join(dir, name)}: EEXIST` }
+      return { files, screenshots, desktopScreenshots, problem: `Could not write ${join(dir, name)}: EEXIST` }
     }
   }
   const movedNames = []
@@ -156,21 +177,25 @@ async function moveIn(dir, staging, staged, stagedShots, earlier) {
       await rename(join(staging, name), join(dir, name))
       files.set(url, join(dir, name))
       movedNames.push(name)
-      const shots = stagedShots.get(url)
-      if (!shots) continue
-      const moved = { viewport: null, fullPage: null }
-      for (const [slot] of SCREENSHOT_SLOTS) {
-        if (!shots[slot]) continue
-        await rename(join(staging, shots[slot]), join(dir, shots[slot]))
-        moved[slot] = join(dir, shots[slot])
-        movedNames.push(shots[slot])
-      }
-      if (moved.viewport || moved.fullPage) screenshots.set(url, moved)
+      const mobile = await moveShots(dir, staging, stagedShots.mobile.get(url), movedNames)
+      if (mobile) screenshots.set(url, mobile)
+      const desktop = await moveShots(dir, staging, stagedShots.desktop.get(url), movedNames)
+      if (desktop) desktopScreenshots.set(url, desktop)
     }
   } catch (err) {
-    return { files, screenshots, problem: `Could not move the page content into ${dir}: ${err.code ?? err.message}` }
+    return {
+      files,
+      screenshots,
+      desktopScreenshots,
+      problem: `Could not move the page content into ${dir}: ${err.code ?? err.message}`
+    }
   }
-  return { files, screenshots, problem: await removeEarlier(dir, earlier, movedNames, validOwners) }
+  return {
+    files,
+    screenshots,
+    desktopScreenshots,
+    problem: await removeEarlier(dir, earlier, movedNames, validOwners)
+  }
 }
 
 // Removes the files an earlier run wrote that no page of this audit replaced. Each is checked again, so a file that
@@ -203,18 +228,18 @@ function countScreenshots(screenshots) {
   return total
 }
 
-function finishMessage(dir, { trouble, files, screenshots, unconverted }) {
+function finishMessage(dir, { trouble, files, screenshots, desktopScreenshots, unconverted }) {
   const kept = trouble && !files.size ? [`No page content was written to ${dir}, the files in it were left alone`] : []
-  const imageCount = countScreenshots(screenshots)
+  const imageCount = countScreenshots(screenshots) + countScreenshots(desktopScreenshots)
   const counts = `${files.size} ${files.size === 1 ? 'file' : 'files'}${
     imageCount ? `, ${imageCount} ${imageCount === 1 ? 'screenshot' : 'screenshots'}` : ''
   }`
   return [trouble ?? `Page content written to ${dir} (${counts})`, ...kept, ...unconvertedLines(unconverted)].join('\n')
 }
 
-async function stageShots(base, shots, stageFile) {
+async function stageShots(base, shots, stageFile, device = 'mobile') {
   const written = { viewport: null, fullPage: null }
-  for (const [slot, suffix] of SCREENSHOT_SLOTS) {
+  for (const [slot, suffix] of SCREENSHOT_SLOTS[device]) {
     const shot = shots[slot]
     if (!shot) continue
     const name = `${base}.${suffix}.${shot.type}`
@@ -230,7 +255,7 @@ async function stageShots(base, shots, stageFile) {
 export function contentWriter(dir, urls, { existing, earlier, staging }) {
   const names = contentNames(urls, existing)
   const staged = new Map()
-  const stagedShots = new Map()
+  const stagedShots = { mobile: new Map(), desktop: new Map() }
   const unconverted = []
   let failure = null
   const stageFile = async (name, data) => {
@@ -254,26 +279,27 @@ export function contentWriter(dir, urls, { existing, earlier, staging }) {
       if (await stageFile(name, content)) staged.set(page.url, name)
     },
     // Stages the Lighthouse screenshots of a page whose .md file was staged, so every image has an owner.
-    async writeScreenshots(url, shots) {
+    async writeScreenshots(url, shots, device = 'mobile') {
       const mdName = staged.get(url)
       if (!mdName || !shots || failure) return
-      const written = await stageShots(mdBase(mdName), shots, stageFile)
-      if (written) stagedShots.set(url, written)
+      const written = await stageShots(mdBase(mdName), shots, stageFile, device)
+      if (written) stagedShots[device].set(url, written)
     },
     // Called once the audit is done: moves the files into the folder, unless a write failed, and removes the staging
     // folder. Returns what happened, to print, whether every file was written, and the files and screenshots by URL.
     async finish() {
-      const { files, screenshots, problem } = failure
-        ? { files: new Map(), screenshots: new Map() }
+      const { files, screenshots, desktopScreenshots, problem } = failure
+        ? { files: new Map(), screenshots: new Map(), desktopScreenshots: new Map() }
         : await moveIn(dir, staging, staged, stagedShots, earlier)
       // A staging folder left behind is removed by the next run, so this never stops the report.
       await rm(staging, { recursive: true, force: true }).catch(() => {})
       const trouble = failure ?? problem
       return {
-        message: finishMessage(dir, { trouble, files, screenshots, unconverted }),
+        message: finishMessage(dir, { trouble, files, screenshots, desktopScreenshots, unconverted }),
         ok: !trouble,
         files,
-        screenshots
+        screenshots,
+        desktopScreenshots
       }
     }
   }
