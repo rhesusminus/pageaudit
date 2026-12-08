@@ -226,6 +226,11 @@ export const ADVICE = {
     why: 'X falls back to the Open Graph tags, but without a card type it picks the layout itself, often a small preview.',
     fix: 'Add a twitter:card tag, for example summary_large_image.'
   },
+  'preview-image-not-absolute': {
+    title: 'A link preview image is not a full URL',
+    why: 'Social and chat apps fetch the preview image on their own and expect a full address starting with https://. Relative or protocol-relative paths can leave shared links with no picture.',
+    fix: 'Replace the image path in the tag named in the technical message with its complete address, starting with https://.'
+  },
   noindex: {
     title: 'The page asks search engines to stay away',
     why: 'A noindex tag keeps the page out of search results. That is right for pages like thank-you or login pages, but a disaster on a page that should be found.',

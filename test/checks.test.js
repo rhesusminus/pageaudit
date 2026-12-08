@@ -492,6 +492,37 @@ test('social: complete Open Graph and a card are fine', () => {
   assert.deepEqual(checkSocial(parse(OG + TWITTER)), [])
 })
 
+test('social: relative, root-relative and protocol-relative preview images are flagged per tag', () => {
+  const head = (tags) =>
+    `<meta property="og:title" content="t"><meta property="og:description" content="d">${TWITTER}${tags}`
+  for (const url of ['og.png', '/img/og.png', '//cdn.a.test/og.png']) {
+    const issues = checkSocial(parse(head(`<meta property="og:image" content="${url}">`)))
+    assert.deepEqual(types(issues), ['preview-image-not-absolute'], url)
+    assert.equal(issues[0].severity, 'info')
+    assert.equal(issues[0].category, 'best-practice')
+    assert.match(issues[0].message, /og:image/)
+    assert.match(issues[0].context, new RegExp(url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
+  const both = checkSocial(
+    parse(head('<meta property="og:image" content="/og.png"><meta name="twitter:image" content="card.png">'))
+  )
+  assert.deepEqual(types(both), ['preview-image-not-absolute', 'preview-image-not-absolute'])
+  assert.match(both[0].message, /og:image/)
+  assert.match(both[1].message, /twitter:image/)
+  // Absolute http(s) in any case is accepted, and a missing image does not add a second issue.
+  assert.deepEqual(
+    checkSocial(
+      parse(
+        head(
+          '<meta property="og:image" content="HTTPS://a.test/og.png"><meta name="twitter:image" content="http://a.test/t.png">'
+        )
+      )
+    ),
+    []
+  )
+  assert.deepEqual(types(checkSocial(parse(head('')))), ['incomplete-open-graph'])
+})
+
 test('indexing: noindex is a warning, also from the googlebot tag and "none"', () => {
   for (const html of [
     '<meta name="robots" content="noindex, follow">',
@@ -661,7 +692,7 @@ test('indexing: the context shows the tag that holds the directive', () => {
 })
 
 test('social: twitter:card as a property and og tags with name= are accepted', () => {
-  const html = `<meta name="og:title" content="t"><meta name="og:description" content="d"><meta property="og:image" content="i"><meta property="twitter:card" content="summary">`
+  const html = `<meta name="og:title" content="t"><meta name="og:description" content="d"><meta property="og:image" content="https://a.test/i.png"><meta property="twitter:card" content="summary">`
   assert.deepEqual(checkSocial(parse(html)), [])
 })
 
@@ -715,7 +746,7 @@ test('facts: robots joins every robots and googlebot tag', async () => {
 })
 
 test('social: an empty tag in front of a filled one does not hide it', () => {
-  const html = `<meta property="og:title" content=""><meta name="og:title" content="t"><meta property="og:description" content="d"><meta property="og:image" content="i"><meta property="twitter:card" content=""><meta name="twitter:card" content="summary">`
+  const html = `<meta property="og:title" content=""><meta name="og:title" content="t"><meta property="og:description" content="d"><meta property="og:image" content="https://a.test/i.png"><meta property="twitter:card" content=""><meta name="twitter:card" content="summary">`
   assert.deepEqual(checkSocial(parse(html)), [])
 })
 
