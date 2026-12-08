@@ -7,6 +7,22 @@ import { sameFile } from './output.js'
 const MAX_NAME = 100
 // The start of the name of the hidden folder in the --content folder that holds the files of an audit until it is done.
 const STAGING = '.pageaudit-'
+const SCREENSHOT_SUFFIX = /\.(viewport|full)\.[^.]+$/i
+const SCREENSHOT_IMAGE = /^(.+)\.(viewport|full)\.(jpg|webp|png)$/i
+const SCREENSHOT_SLOTS = [
+  ['viewport', 'viewport'],
+  ['fullPage', 'full']
+]
+
+const mdBase = (name) => name.slice(0, -3)
+const imageBase = (name) => SCREENSHOT_IMAGE.exec(name)?.[1] ?? null
+
+// The base a file in `existing` claims: a .md file or any .viewport.* / .full.* sibling, lowercased.
+function takenBase(name) {
+  const lower = name.toLowerCase()
+  if (lower.endsWith('.md')) return mdBase(lower)
+  return SCREENSHOT_SUFFIX.test(lower) ? lower.replace(SCREENSHOT_SUFFIX, '') : null
+}
 
 // A file name from the host, path and query of a URL, such as web.dev_articles_inp for
 // https://web.dev/articles/inp. Characters that are not safe in a file name become "_".
@@ -21,20 +37,21 @@ function baseName(url) {
 
 // The --content file name of each URL, in input order, so the same input gives the same names. File systems that
 // ignore case would put /A and /a in one file, so names are unique ignoring case: a clash gets -2, -3 and so on.
-// `existing` holds the names of files already in the folder, lowercased, which are never used.
+// `existing` holds the names of files already in the folder, lowercased, which are never used; a base also counts as
+// taken when any of its .md, .viewport.* or .full.* names is in `existing`.
 export function contentNames(urls, existing = new Set()) {
-  const taken = new Set(existing)
+  const taken = new Set([...existing].map(takenBase).filter(Boolean))
   // The next number to try for each name, so many URLs with one name do not each count up from 2.
   const next = new Map()
   return new Map(
     urls.map((url) => {
       const base = baseName(url)
-      let name = `${base}.md`
+      let stem = base
       let n = next.get(base.toLowerCase()) ?? 2
-      while (taken.has(name.toLowerCase())) name = `${base}-${n++}.md`
+      while (taken.has(stem.toLowerCase())) stem = `${base}-${n++}`
       next.set(base.toLowerCase(), n)
-      taken.add(name.toLowerCase())
-      return [url, name]
+      taken.add(stem.toLowerCase())
+      return [url, `${stem}.md`]
     })
   )
 }
@@ -54,19 +71,28 @@ async function earlierPage(path) {
 }
 
 // Makes the --content folder and a hidden staging folder in it for the files of this audit. They replace the
-// Markdown files an earlier run wrote only once the audit is done, so a run that fails or is stopped keeps those.
-// Staging folders such a run left behind are removed. Every other file is left alone. Returns `existing`, the
-// lowercased names of the other files, `earlier`, the names of the files an earlier run wrote, and `staging`, or
-// `problem`, why the folder cannot be used.
+// Markdown files and owned screenshots an earlier run wrote only once the audit is done, so a run that fails or is
+// stopped keeps those. Staging folders such a run left behind are removed. Every other file is left alone. Returns
+// `existing`, the lowercased names of the other files, `earlier`, the names of the files an earlier run wrote, and
+// `staging`, or `problem`, why the folder cannot be used.
 export async function prepareContentFolder(dir) {
   try {
     await mkdir(dir, { recursive: true })
     const existing = new Set()
     const earlier = []
+    const earlierBases = new Set()
+    const rest = []
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name)
       if (entry.name.startsWith(STAGING) && entry.isDirectory()) await rm(path, { recursive: true, force: true })
-      else if (entry.name.endsWith('.md') && (await earlierPage(path))) earlier.push(entry.name)
+      else if (entry.name.endsWith('.md') && (await earlierPage(path))) {
+        earlier.push(entry.name)
+        earlierBases.add(mdBase(entry.name).toLowerCase())
+      } else rest.push(entry)
+    }
+    for (const entry of rest) {
+      const base = entry.isFile() ? imageBase(entry.name) : null
+      if (base && earlierBases.has(base.toLowerCase())) earlier.push(entry.name)
       else existing.add(entry.name.toLowerCase())
     }
     return { existing, earlier, staging: await mkdtemp(join(dir, STAGING)) }
@@ -75,48 +101,127 @@ export async function prepareContentFolder(dir) {
   }
 }
 
-const exists = (path) =>
-  lstat(path).then(
-    () => true,
-    () => false
-  )
-
-// Moves the staged files into the folder, replacing an earlier run's file of the same name, then removes the earlier
-// files no page replaced. A name taken during the audit by a file pageaudit did not write stops it before anything
-// changes, as that file is never replaced. Returns the file of each page moved, by URL, and `problem`, why not all of
-// them were or an earlier file is left.
-async function moveIn(dir, staging, staged, earlier) {
-  const files = new Map()
-  for (const name of staged.values()) {
-    const path = join(dir, name)
-    if ((await exists(path)) && !(await earlierPage(path))) return { files, problem: `Could not write ${path}: EEXIST` }
+async function statEntry(path) {
+  try {
+    return await lstat(path)
+  } catch {
+    return null
   }
+}
+
+// Bases whose earlier .md file in `dir` is still one pageaudit wrote, checked before moving new files in.
+async function validEarlierOwners(dir, earlier) {
+  const owners = new Set()
+  for (const name of earlier) {
+    if (name.endsWith('.md') && (await earlierPage(join(dir, name)))) owners.add(mdBase(name).toLowerCase())
+  }
+  return owners
+}
+
+// True when `name` in `dir` does not exist yet or belongs to an earlier pageaudit run and may be replaced.
+async function canReplace(dir, name, earlierSet, validOwners) {
+  const path = join(dir, name)
+  const stat = await statEntry(path)
+  if (!stat) return true
+  if (name.endsWith('.md')) return earlierPage(path)
+  const base = imageBase(name)
+  return stat.isFile() && Boolean(base) && earlierSet.has(name.toLowerCase()) && validOwners.has(base.toLowerCase())
+}
+
+function stagedNames(staged, stagedShots) {
+  const names = [...staged.values()]
+  for (const shots of stagedShots.values()) {
+    if (shots.viewport) names.push(shots.viewport)
+    if (shots.fullPage) names.push(shots.fullPage)
+  }
+  return names
+}
+
+// Moves the staged files and screenshots into the folder, replacing an earlier run's files, then removes the earlier
+// files no page replaced. A name taken during the audit by a file pageaudit did not write stops it before anything
+// changes, as that file is never replaced. Returns the files and screenshots moved, by URL, and `problem`.
+async function moveIn(dir, staging, staged, stagedShots, earlier) {
+  const files = new Map()
+  const screenshots = new Map()
+  const earlierSet = new Set(earlier.map((name) => name.toLowerCase()))
+  const validOwners = await validEarlierOwners(dir, earlier)
+  for (const name of stagedNames(staged, stagedShots)) {
+    if (!(await canReplace(dir, name, earlierSet, validOwners))) {
+      return { files, screenshots, problem: `Could not write ${join(dir, name)}: EEXIST` }
+    }
+  }
+  const movedNames = []
   try {
     for (const [url, name] of staged) {
       await rename(join(staging, name), join(dir, name))
       files.set(url, join(dir, name))
+      movedNames.push(name)
+      const shots = stagedShots.get(url)
+      if (!shots) continue
+      const moved = { viewport: null, fullPage: null }
+      for (const [slot] of SCREENSHOT_SLOTS) {
+        if (!shots[slot]) continue
+        await rename(join(staging, shots[slot]), join(dir, shots[slot]))
+        moved[slot] = join(dir, shots[slot])
+        movedNames.push(shots[slot])
+      }
+      if (moved.viewport || moved.fullPage) screenshots.set(url, moved)
     }
   } catch (err) {
-    return { files, problem: `Could not move the page content into ${dir}: ${err.code ?? err.message}` }
+    return { files, screenshots, problem: `Could not move the page content into ${dir}: ${err.code ?? err.message}` }
   }
-  return { files, problem: await removeEarlier(dir, earlier, staged.values()) }
+  return { files, screenshots, problem: await removeEarlier(dir, earlier, movedNames, validOwners) }
 }
 
 // Removes the files an earlier run wrote that no page of this audit replaced. Each is checked again, so a file that
 // took the place of one during the audit stays, and on a file system that ignores case A.md is not removed when it
 // is the a.md just moved in. Returns why one could not be removed, or undefined.
-async function removeEarlier(dir, earlier, names) {
+async function removeEarlier(dir, earlier, names, validOwners) {
   const moved = new Map([...names].map((name) => [name.toLowerCase(), join(dir, name)]))
   try {
     for (const name of earlier) {
       const path = join(dir, name)
       const twin = moved.get(name.toLowerCase())
-      if (!(twin && sameFile(path, twin)) && (await earlierPage(path))) await rm(path, { force: true })
+      if (twin && sameFile(path, twin)) continue
+      const removable = name.endsWith('.md')
+        ? await earlierPage(path)
+        : (await statEntry(path))?.isFile() && validOwners.has(imageBase(name)?.toLowerCase())
+      if (removable) await rm(path, { force: true })
     }
     return undefined
   } catch (err) {
     return `Could not remove the files of the earlier run from ${dir}: ${err.code ?? err.message}`
   }
+}
+
+function countScreenshots(screenshots) {
+  let total = 0
+  for (const { viewport, fullPage } of screenshots.values()) {
+    if (viewport) total++
+    if (fullPage) total++
+  }
+  return total
+}
+
+function finishMessage(dir, { trouble, files, screenshots, unconverted }) {
+  const kept = trouble && !files.size ? [`No page content was written to ${dir}, the files in it were left alone`] : []
+  const imageCount = countScreenshots(screenshots)
+  const counts = `${files.size} ${files.size === 1 ? 'file' : 'files'}${
+    imageCount ? `, ${imageCount} ${imageCount === 1 ? 'screenshot' : 'screenshots'}` : ''
+  }`
+  return [trouble ?? `Page content written to ${dir} (${counts})`, ...kept, ...unconvertedLines(unconverted)].join('\n')
+}
+
+async function stageShots(base, shots, stageFile) {
+  const written = { viewport: null, fullPage: null }
+  for (const [slot, suffix] of SCREENSHOT_SLOTS) {
+    const shot = shots[slot]
+    if (!shot) continue
+    const name = `${base}.${suffix}.${shot.type}`
+    if (!(await stageFile(name, shot.data))) break
+    written[slot] = name
+  }
+  return written.viewport || written.fullPage ? written : null
 }
 
 // Writes the content of each page as it is audited into the staging folder, to the file contentNames() gave its
@@ -125,8 +230,19 @@ async function removeEarlier(dir, earlier, names) {
 export function contentWriter(dir, urls, { existing, earlier, staging }) {
   const names = contentNames(urls, existing)
   const staged = new Map()
+  const stagedShots = new Map()
   const unconverted = []
   let failure = null
+  const stageFile = async (name, data) => {
+    try {
+      await writeFile(join(staging, name), data, { flag: 'wx' })
+      return true
+    } catch (err) {
+      // Writes run side by side, so the first failure is kept whatever finishes after it.
+      failure ??= `Could not write ${join(dir, name)}: ${err.code ?? err.message}`
+      return false
+    }
+  }
   return {
     async write(page) {
       const { content } = page
@@ -135,31 +251,29 @@ export function contentWriter(dir, urls, { existing, earlier, staging }) {
       if (content === null) unconverted.push(page.url)
       if (typeof content !== 'string' || failure) return
       const name = names.get(page.url)
-      try {
-        await writeFile(join(staging, name), content, { flag: 'wx' })
-        staged.set(page.url, name)
-      } catch (err) {
-        // Writes run side by side, so the first failure is kept whatever finishes after it.
-        failure ??= `Could not write ${join(dir, name)}: ${err.code ?? err.message}`
-      }
+      if (await stageFile(name, content)) staged.set(page.url, name)
+    },
+    // Stages the Lighthouse screenshots of a page whose .md file was staged, so every image has an owner.
+    async writeScreenshots(url, shots) {
+      const mdName = staged.get(url)
+      if (!mdName || !shots || failure) return
+      const written = await stageShots(mdBase(mdName), shots, stageFile)
+      if (written) stagedShots.set(url, written)
     },
     // Called once the audit is done: moves the files into the folder, unless a write failed, and removes the staging
-    // folder. Returns what happened, to print, whether every file was written, and the file of each page by URL.
+    // folder. Returns what happened, to print, whether every file was written, and the files and screenshots by URL.
     async finish() {
-      const { files, problem } = failure ? { files: new Map() } : await moveIn(dir, staging, staged, earlier)
+      const { files, screenshots, problem } = failure
+        ? { files: new Map(), screenshots: new Map() }
+        : await moveIn(dir, staging, staged, stagedShots, earlier)
       // A staging folder left behind is removed by the next run, so this never stops the report.
       await rm(staging, { recursive: true, force: true }).catch(() => {})
       const trouble = failure ?? problem
-      const kept =
-        trouble && !files.size ? [`No page content was written to ${dir}, the files in it were left alone`] : []
       return {
-        message: [
-          trouble ?? `Page content written to ${dir} (${files.size} ${files.size === 1 ? 'file' : 'files'})`,
-          ...kept,
-          ...unconvertedLines(unconverted)
-        ].join('\n'),
+        message: finishMessage(dir, { trouble, files, screenshots, unconverted }),
         ok: !trouble,
-        files
+        files,
+        screenshots
       }
     }
   }

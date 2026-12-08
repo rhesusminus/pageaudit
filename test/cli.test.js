@@ -1076,6 +1076,67 @@ test('cli: --content keeps the files of an earlier run when the run fails after 
   )
 })
 
+const FAKE_SHOTS = {
+  viewport: { type: 'jpg', data: Buffer.from('fake-jpg') },
+  fullPage: { type: 'webp', data: Buffer.from('fake-webp') }
+}
+
+const lighthouseWithShots =
+  (shots = FAKE_SHOTS) =>
+  async (urls, { onScreenshots }) => {
+    for (const url of urls) await onScreenshots?.(url, shots)
+    return urls.map(() => ({ summary: detailedSummary }))
+  }
+
+test('cli: --lighthouse-page with --content writes screenshots and lists them in --out and --digest', async (t) => {
+  const dir = await tempDir(t)
+  await mkdir(join(dir, 'full'))
+  const [contentDir, out, digestPath] = [join(dir, 'content'), join(dir, 'full', 'report.json'), join(dir, 'd.json')]
+  const args = [
+    fixtureUrl('good.html'),
+    fixtureUrl('rich.html'),
+    '--lighthouse-page',
+    fixtureUrl('good.html'),
+    '--content',
+    contentDir,
+    '--out',
+    out,
+    '--digest',
+    digestPath,
+    '--json'
+  ]
+  const { code, stderr } = await runCli(t, args, { lighthouse: lighthouseWithShots() })
+  assert.equal(code, 1)
+  assert.match(stderr, /2 files, 2 screenshots/)
+  const [vp, full] = ['fixtures.test_good.html.viewport.jpg', 'fixtures.test_good.html.full.webp']
+  assert.deepEqual((await readdir(contentDir)).sort(), [
+    full,
+    'fixtures.test_good.html.md',
+    vp,
+    'fixtures.test_rich.html.md'
+  ])
+  assert.equal(await readFile(join(contentDir, vp), 'utf8'), 'fake-jpg')
+  assert.equal(await readFile(join(contentDir, full), 'utf8'), 'fake-webp')
+  const report = JSON.parse(await readFile(out, 'utf8'))
+  assert.deepEqual(report.pages[0].screenshots, {
+    viewport: join('..', 'content', vp),
+    fullPage: join('..', 'content', full)
+  })
+  assert.equal('screenshots' in report.pages[1], false)
+  const digest = JSON.parse(await readFile(digestPath, 'utf8'))
+  assert.deepEqual(digest.pages[0].screenshots, { viewport: join('content', vp), fullPage: join('content', full) })
+  assert.equal('screenshots' in digest.pages[1], false)
+})
+
+test('cli: pages sharing a final URL each get screenshots in --content', async (t) => {
+  const contentDir = join(await tempDir(t), 'content')
+  const args = [fixtureUrl('redirect-once'), fixtureUrl('good.html'), '--lighthouse', '--content', contentDir, '--json']
+  const { stdout } = await runCli(t, args, { lighthouse: lighthouseWithShots() })
+  const report = JSON.parse(stdout)
+  assert.equal(report.pages.filter((p) => p.screenshots?.viewport && p.screenshots?.fullPage).length, 2)
+  assert.equal((await readdir(contentDir)).length, 6)
+})
+
 test('cli: a --content folder that cannot be written fails the run before the audit', async (t) => {
   const dir = await tempDir(t)
   await chmod(dir, 0o555)

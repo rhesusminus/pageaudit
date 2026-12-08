@@ -127,8 +127,8 @@ const returnedHtml = (page) => page.facts !== null || checksFailed(page)
 // page) and attaches the outcome to every page that ended up there. `all` is --lighthouse and `chosen` the pages
 // picked with --lighthouse-page or a marker, by the URL as given. Picked pages get the full detail, also when
 // another page lands on the same final URL. Without any picked page every page does, and with some the others only
-// get the short summary.
-async function addLighthouse(pages, progress, runner, { all, chosen, runs }) {
+// get the short summary. With a content `writer`, each page's screenshots are staged right after its run.
+async function addLighthouse(pages, progress, runner, { all, chosen, runs, writer }) {
   if (!all && chosen.length === 0) {
     if (runs) console.error('--lighthouse-runs has no effect without --lighthouse or a page picked for Lighthouse.')
     return
@@ -144,8 +144,15 @@ async function addLighthouse(pages, progress, runner, { all, chosen, runs }) {
   if (!urls.length) return
   // Unset until here, so the warning above can tell whether it was given. The bar counts the runs too.
   runs ??= 1
+  const onScreenshots = writer
+    ? async (finalUrl, shots) => {
+        for (const page of targets) {
+          if (page.finalUrl === finalUrl) await writer.writeScreenshots(page.url, shots)
+        }
+      }
+    : undefined
   const { onProgress, onStatus, stop } = progress.lighthouse(urls.length, runs)
-  const results = await runner(urls, { runs, onProgress, onStatus })
+  const results = await runner(urls, { runs, onProgress, onStatus, ...(onScreenshots ? { onScreenshots } : {}) })
   stop()
   for (const page of targets) {
     const result = results[urls.indexOf(page.finalUrl)]
@@ -188,13 +195,22 @@ async function checkRobotsAndSitemaps(pages, inputs, options, { progress, pace }
 // The --digest file names the full report relative to itself, so the two can be moved together.
 const reportPathFrom = (digest, out) => out && relative(dirname(resolve(digest)), resolve(out))
 
+// Relative to the folder of `file`, the report that names it, or to the working directory when there is none.
+const relativeTo = (file, path) => relative(file ? dirname(resolve(file)) : process.cwd(), resolve(path))
+
 // The --content files by page URL, relative to the folder of `file`, the report that names them, or to the working
 // directory when there is none, such as a report printed to stdout.
 const contentPathsFrom = (file, content) =>
+  new Map([...(content?.files ?? [])].map(([url, path]) => [url, relativeTo(file, path)]))
+
+const screenshotPathsFrom = (file, content) =>
   new Map(
-    [...(content?.files ?? [])].map(([url, path]) => [
+    [...(content?.screenshots ?? [])].map(([url, { viewport, fullPage }]) => [
       url,
-      relative(file ? dirname(resolve(file)) : process.cwd(), resolve(path))
+      {
+        viewport: viewport ? relativeTo(file, viewport) : null,
+        fullPage: fullPage ? relativeTo(file, fullPage) : null
+      }
     ])
   )
 
@@ -206,7 +222,8 @@ async function writeFiles(options, report, { logo, content }) {
   if (options.digest) {
     const digest = buildDigest(report, {
       reportPath: reportPathFrom(options.digest, options.out),
-      contentFiles: contentPathsFrom(options.digest, content)
+      contentFiles: contentPathsFrom(options.digest, content),
+      screenshotFiles: screenshotPathsFrom(options.digest, content)
     })
     files.push(['Digest', options.digest, `${JSON.stringify(digest, null, 2)}\n`])
   }
@@ -284,12 +301,13 @@ async function checkAllPages(pages, inputs, options, session) {
 
 // Everything that follows auditing the pages one by one: the sitemap dates, Lighthouse and the cross-page checks.
 // Returns the cross-page issues.
-async function checkAudited(pages, inputs, options, { lighthouse, ...session }) {
+async function checkAudited(pages, inputs, options, { lighthouse, writer, ...session }) {
   addSitemapDates(pages, inputs.sitemapFiles)
   await addLighthouse(pages, session.progress, lighthouse, {
     all: options.lighthouse,
     chosen: inputs.marked,
-    runs: options.lighthouseRuns
+    runs: options.lighthouseRuns,
+    writer
   })
   return checkAllPages(pages, inputs, options, session)
 }
@@ -305,7 +323,8 @@ function auditReport(pages, { site, links, origins }, { inputs, options, content
     origins,
     skipped: inputs.skipped,
     coverage: buildCoverage(options, inputs, { links, lighthouseRan }),
-    contentFiles: contentPathsFrom(options.out, content)
+    contentFiles: contentPathsFrom(options.out, content),
+    screenshotFiles: screenshotPathsFrom(options.out, content)
   })
 }
 
@@ -344,7 +363,7 @@ export async function run(argv, { stdin = process.stdin, lighthouse = runLightho
   const writer = await contentWriterFor(options, inputs.urls)
   if (writer === undefined) return 2
   const pages = await auditUrls(inputs.urls, options, session, writer)
-  const checks = await checkAudited(pages, inputs, options, { ...session, lighthouse })
+  const checks = await checkAudited(pages, inputs, options, { ...session, lighthouse, writer })
   // The content files replace those of an earlier run only now, so a run that fails or is stopped before keeps them.
   // `content` is what happened to them, undefined without --content.
   const content = await writer?.finish()

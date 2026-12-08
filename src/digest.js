@@ -35,7 +35,9 @@ const ABOUT =
   'report.path (relative to this file), under pages[] by url. If report.path is null, the full report was not ' +
   'written and the details are not available. A page line with content names a Markdown file (relative to this ' +
   "file) with the page's main content, the HTML as served before scripts run: read it to judge what the page " +
-  'covers, how clearly and how accurately. origins says for each audited origin whether its robots.txt lets the ' +
+  'covers, how clearly and how accurately. A page line with screenshots names the mobile viewport and full-page ' +
+  'images Lighthouse captured (relative to this file, null when one is missing): open them to judge layout, visual ' +
+  'hierarchy and above-the-fold clarity. origins says for each audited origin whether its robots.txt lets the ' +
   'crawlers of AI search products (aiSearch) and the AI training crawlers (aiTraining) read the audited pages, and ' +
   'the Content-Signal it declares. Blocking training only is a choice that keeps a site in AI search. ' +
   'origins also names the platform most of its pages run on, such as Shopify with the theme, or null: say where ' +
@@ -136,22 +138,23 @@ const lighthouseLine = ({ scores, omittedAudits, warnings }) => ({
 })
 
 // One line per audited page, with the site issues that list it counted in, like the HTML report does, and the
-// page's --content file when it has one.
-const pageLines = (pages, contentFiles) =>
+// page's --content file and Lighthouse screenshots when it has them.
+const pageLines = (pages, contentFiles, screenshotFiles) =>
   pages.map((page) => ({
     url: page.url,
     ...(page.finalUrl && page.finalUrl !== page.url ? { finalUrl: page.finalUrl } : {}),
     status: page.status,
     ...countSeverities(page.issues),
     ...(page.lighthouse ? lighthouseLine(page.lighthouse) : {}),
-    ...(contentFiles.has(page.url) ? { content: contentFiles.get(page.url) } : {})
+    ...(contentFiles.has(page.url) ? { content: contentFiles.get(page.url) } : {}),
+    ...(screenshotFiles.has(page.url) ? { screenshots: screenshotFiles.get(page.url) } : {})
   }))
 
 // A compact view of a finished report for a model to read first: issues grouped by type and by the element they
 // are about, Lighthouse audits grouped by id and one line per page. `reportPath` is where the full report was
-// written, relative to the digest, or null, and `contentFiles` the --content file of each page by URL, relative to
-// the digest. Only the page lines grow with the number of pages.
-export function buildDigest(report, { reportPath = null, contentFiles = new Map() } = {}) {
+// written, relative to the digest, or null, `contentFiles` the --content file of each page by URL and
+// `screenshotFiles` its Lighthouse screenshots, relative to the digest. Only the page lines grow with the number of pages.
+export function buildDigest(report, { reportPath = null, contentFiles = new Map(), screenshotFiles = new Map() } = {}) {
   const pages = pagesWithSiteIssues(report)
   const scores = averageScores(report.pages)
   const audits = lighthouseAudits(report.pages)
@@ -166,6 +169,6 @@ export function buildDigest(report, { reportPath = null, contentFiles = new Map(
     ...capped(report.skipped, MAX_SKIPPED, 'skipped', 'moreSkipped'),
     findings: findings(report),
     ...(audits.length ? { lighthouseAudits: audits } : {}),
-    pages: pageLines(pages, contentFiles)
+    pages: pageLines(pages, contentFiles, screenshotFiles)
   }
 }

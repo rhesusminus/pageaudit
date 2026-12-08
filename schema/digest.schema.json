@@ -169,6 +169,10 @@
         "content": {
           "type": "string",
           "description": "Only with --content: the Markdown file with the page's main content, relative to the digest."
+        },
+        "screenshots": {
+          "$ref": "report.schema.json#/$defs/screenshots",
+          "description": "Only with --content and Lighthouse: paths to the mobile viewport and full-page screenshots, relative to the digest. Added within schemaVersion 1."
         }
       }
     }

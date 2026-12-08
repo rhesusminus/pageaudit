@@ -6,6 +6,7 @@ import {
   loadStatusEvents,
   phaseOf,
   runLighthouse,
+  screenshotsOf,
   shortSummary,
   summarize
 } from '../src/lighthouse.js'
@@ -528,4 +529,83 @@ test('runLighthouse: stops listening for phases when every run fails', async () 
 
 test('loadStatusEvents: finds the status emitter of the logger Lighthouse uses', async () => {
   assert.ok((await loadStatusEvents()) instanceof EventEmitter)
+})
+
+const dataUri = (mime, text) => `data:image/${mime};base64,${Buffer.from(text).toString('base64')}`
+
+test('screenshotsOf: decodes viewport and fullPage data URIs with extensions from MIME types', () => {
+  const lhr = {
+    audits: { 'final-screenshot': { details: { data: dataUri('jpeg', 'viewport-bytes') } } },
+    fullPageScreenshot: { screenshot: { data: dataUri('webp', 'full-bytes') } }
+  }
+  const shots = screenshotsOf(lhr)
+  assert.deepEqual(shots, {
+    viewport: { type: 'jpg', data: Buffer.from('viewport-bytes') },
+    fullPage: { type: 'webp', data: Buffer.from('full-bytes') }
+  })
+  const png = screenshotsOf({
+    audits: { 'final-screenshot': { details: { data: dataUri('png', 'png-bytes') } } },
+    fullPageScreenshot: null
+  })
+  assert.deepEqual(png, { viewport: { type: 'png', data: Buffer.from('png-bytes') }, fullPage: null })
+  assert.deepEqual(screenshotsOf({ audits: {}, fullPageScreenshot: null }), { viewport: null, fullPage: null })
+  assert.deepEqual(
+    screenshotsOf({
+      audits: { 'final-screenshot': { details: { data: 'data:image/jpeg;base64,' } } },
+      fullPageScreenshot: { screenshot: { data: 'not-a-data-uri' } }
+    }),
+    { viewport: null, fullPage: null }
+  )
+})
+
+test('runLighthouse: passes the median run screenshots to onScreenshots and skips decoding without it', async () => {
+  let n = 0
+  const scores = [0.6, 0.9, 0.7]
+  const launch = async () => ({ port: 1, kill: async () => {} })
+  const lighthouse = async () => {
+    const i = n++
+    const lhr = structuredClone(LHR)
+    lhr.categories.performance.score = scores[i]
+    lhr.audits['final-screenshot'] = { details: { data: dataUri('jpeg', `vp-${i}`) } }
+    lhr.fullPageScreenshot = { screenshot: { data: dataUri('webp', `full-${i}`) } }
+    return { lhr }
+  }
+  const received = []
+  await runLighthouse(['https://a.test/'], {
+    launch,
+    lighthouse,
+    runs: 3,
+    onScreenshots: (url, shots) => {
+      received.push({ url, shots })
+    }
+  })
+  assert.equal(received.length, 1)
+  assert.equal(received[0].url, 'https://a.test/')
+  // Performance scores [60, 90, 70] -> median is index 2 (70).
+  assert.deepEqual(received[0].shots, {
+    viewport: { type: 'jpg', data: Buffer.from('vp-2') },
+    fullPage: { type: 'webp', data: Buffer.from('full-2') }
+  })
+
+  // Without onScreenshots, neither screenshot field is even read or decoded.
+  let read = false
+  const untouched = structuredClone(LHR)
+  Object.defineProperty(untouched, 'fullPageScreenshot', {
+    get() {
+      read = true
+      return { screenshot: { data: dataUri('webp', 'never') } }
+    }
+  })
+  untouched.audits['final-screenshot'] = {
+    get details() {
+      read = true
+      return { data: dataUri('jpeg', 'never') }
+    }
+  }
+  const [result] = await runLighthouse(['https://a.test/'], {
+    launch,
+    lighthouse: async () => ({ lhr: untouched })
+  })
+  assert.equal(result.summary.scores.seo, 50)
+  assert.equal(read, false)
 })

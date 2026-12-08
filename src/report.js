@@ -73,12 +73,15 @@ function hoistAuditNotes(pages) {
 export const SCHEMA_VERSION = 1
 
 // The JSON report, which doubles as the data handed to Claude. `facts` is null for
-// pages that returned no HTML. `contentFiles` holds the --content file of each page by URL, relative to the report.
+// pages that returned no HTML. `contentFiles` holds the --content file of each page by URL, relative to the report,
+// and `screenshotFiles` its Lighthouse screenshots ({ viewport, fullPage }).
 // `origins` says how the robots.txt of each audited origin treats AI crawlers. The server's report of one page has no
 // `coverage`, and no `origins` when it was stored before the server ran the site checks.
 /**
  * @param {{ pages: object[], site: object[], origins?: object[], skipped?: object[], coverage?: object,
- *   contentFiles?: Map<string, string>, now?: Date }} input
+ *   contentFiles?: Map<string, string>,
+ *   screenshotFiles?: Map<string, { viewport: string | null, fullPage: string | null }>,
+ *   now?: Date }} input
  */
 export function buildReport({
   pages,
@@ -87,6 +90,7 @@ export function buildReport({
   skipped = [],
   coverage,
   contentFiles = new Map(),
+  screenshotFiles = new Map(),
   now = new Date()
 }) {
   const issues = [...pages.flatMap((page) => page.issues), ...site]
@@ -104,6 +108,8 @@ export function buildReport({
       facts: reportFacts(facts),
       // Only present for a page whose main content was written with --content.
       ...(contentFiles.has(url) ? { content: contentFiles.get(url) } : {}),
+      // Only present for a page that got Lighthouse screenshots in the --content folder.
+      ...(screenshotFiles.has(url) ? { screenshots: screenshotFiles.get(url) } : {}),
       // Only present when Lighthouse ran for the page (--lighthouse, --lighthouse-page or a urls file marker).
       ...(lighthouse === undefined ? {} : { lighthouse: blocks[i] })
     })),

@@ -86,9 +86,15 @@ function lhr(performance) {
     },
     audits: {
       ...METRIC_AUDITS,
+      'final-screenshot': audit('final-screenshot', {
+        score: null,
+        scoreDisplayMode: 'informative',
+        details: { data: `data:image/jpeg;base64,${Buffer.from('vp').toString('base64')}` }
+      }),
       'unused-css': UNUSED_CSS,
       ...Object.fromEntries(FAILING.map((id, i) => [id, audit(id, { score: i / 20 })]))
     },
+    fullPageScreenshot: { screenshot: { data: `data:image/webp;base64,${Buffer.from('full').toString('base64')}` } },
     runWarnings: ['slow CPU']
   }
 }
@@ -183,6 +189,7 @@ test('schema: a report with every kind of page, issue and Lighthouse level match
   assert.ok(report.pages.some((p) => p.lighthouse && !p.lighthouse.audits[0]?.items))
   assert.ok(report.pages.some((p) => p.facts === null))
   assert.ok(report.pages.some((p) => p.content))
+  assert.ok(report.pages.some((p) => p.screenshots?.viewport && p.screenshots?.fullPage))
   assert.ok(report.site.length > 0 && report.skipped.length > 0)
   const siteTypes = new Set(report.site.map((issue) => issue.type))
   // No orphan-page: the /timeout page's links are unknown, so it is rightly not looked for. Its shape is the same.
@@ -197,7 +204,8 @@ test('schema: a report with every kind of page, issue and Lighthouse level match
 test('schema: the digest of a report with every kind of page, issue and Lighthouse level matches it', async (t) => {
   const report = await fullReport(t, ['--content', await contentDir(t)])
   const contentFiles = new Map(report.pages.filter((p) => p.content).map((p) => [p.url, p.content]))
-  const digest = buildDigest(report, { reportPath: 'report.json', contentFiles })
+  const screenshotFiles = new Map(report.pages.filter((p) => p.screenshots).map((p) => [p.url, p.screenshots]))
+  const digest = buildDigest(report, { reportPath: 'report.json', contentFiles, screenshotFiles })
   assert.deepEqual(checkDigest(digest), [])
   assert.equal(digestSchema.properties.digestVersion.const, DIGEST_VERSION)
   // The digest must actually contain what the schema describes, or this test proves little.
@@ -206,6 +214,7 @@ test('schema: the digest of a report with every kind of page, issue and Lighthou
   assert.ok(digest.findings.flatMap((f) => f.variants).some((v) => v.actual !== undefined && v.expected))
   assert.ok(digest.pages.some((p) => p.status === null) && digest.pages.some((p) => p.finalUrl && p.scores))
   assert.ok(digest.pages.some((p) => p.content))
+  assert.ok(digest.pages.some((p) => p.screenshots?.viewport && p.screenshots?.fullPage))
   assert.ok(digest.skipped.length > 0)
 })
 
