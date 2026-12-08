@@ -242,10 +242,24 @@
           "type": "string",
           "description": "Only with --content, for a page that returned HTML: the Markdown file with its main content, the HTML as served before scripts run, relative to the report file (or to the working directory when the report was only printed). Added within schemaVersion 1."
         },
+        "screenshots": {
+          "$ref": "#/$defs/screenshots",
+          "description": "Only with --content and Lighthouse, for a page whose Markdown file was written: paths to the mobile viewport and full-page screenshots, relative to the report file (or to the working directory when the report was only printed). Added within schemaVersion 1."
+        },
         "lighthouse": {
           "description": "Only present when Lighthouse was asked for this page. Null when the run failed.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/lighthouse" }]
         }
+      }
+    },
+    "screenshots": {
+      "description": "Mobile screenshots captured by Lighthouse in the --content folder, relative to the report file (or to the working directory when the report was only printed). Null for a missing one. Added within schemaVersion 1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewport", "fullPage"],
+      "properties": {
+        "viewport": { "$ref": "#/$defs/nullableString" },
+        "fullPage": { "$ref": "#/$defs/nullableString" }
       }
     },
     "redirect": {

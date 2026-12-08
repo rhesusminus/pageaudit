@@ -163,10 +163,30 @@ function scoreSpread(lhrs) {
   )
 }
 
+const IMAGE_TYPES = { jpeg: 'jpg', webp: 'webp', png: 'png' }
+const DATA_URI = /^data:image\/(jpeg|webp|png);base64,([A-Za-z0-9+/=\s]+)$/i
+
+function decodeScreenshot(uri) {
+  if (typeof uri !== 'string') return null
+  const match = DATA_URI.exec(uri)
+  if (!match) return null
+  const data = Buffer.from(match[2], 'base64')
+  return data.length ? { type: IMAGE_TYPES[match[1].toLowerCase()], data } : null
+}
+
+// The viewport and full-page screenshots Lighthouse already captured, decoded from their data URIs, or null when
+// missing. The file extension comes from the MIME type rather than guessing.
+export function screenshotsOf(lhr) {
+  return {
+    viewport: decodeScreenshot(lhr?.audits?.['final-screenshot']?.details?.data),
+    fullPage: decodeScreenshot(lhr?.fullPageScreenshot?.screenshot?.data)
+  }
+}
+
 // Runs the page `runs` times, one after another, and keeps the run in the middle by performance score. Scores and
 // metrics then come from the same run. A failed run is dropped. Only when every run fails is it an error, and a
 // result that cannot be read is an error too instead of an exception.
-async function auditOne(url, { lighthouse, port, runs, onRun }) {
+async function auditOne(url, { lighthouse, port, runs, onRun, withScreenshots }) {
   const lhrs = []
   let failure
   for (let i = 0; i < runs; i++) {
@@ -177,12 +197,13 @@ async function auditOne(url, { lighthouse, port, runs, onRun }) {
       failure = err
     }
   }
-  if (!lhrs.length) return { error: failure.message }
+  if (!lhrs.length) return { result: { error: failure.message }, shots: null }
   try {
     const median = lhrs.toSorted((a, b) => performanceOf(a) - performanceOf(b))[Math.floor((lhrs.length - 1) / 2)]
-    return { summary: summarize(median, runs > 1 ? { runs: lhrs.length, scoreSpread: scoreSpread(lhrs) } : {}) }
+    const summary = summarize(median, runs > 1 ? { runs: lhrs.length, scoreSpread: scoreSpread(lhrs) } : {})
+    return { result: { summary }, shots: withScreenshots ? screenshotsOf(median) : null }
   } catch (err) {
-    return { error: err.message }
+    return { result: { error: err.message }, shots: null }
   }
 }
 
@@ -210,11 +231,21 @@ function phaseReporter(onStatus) {
 // compete for the CPU and skew each other's performance numbers. Never throws, each
 // entry is { summary } or { error }, in input order. `runs` is how many times each page is run. `onStatus(phase, run)`
 // is called when the current page enters a new phase, with the run it is on. The phase is { text, progress } as from
-// phaseOf. `launch`, `lighthouse`, `events` (the emitter of Lighthouse's status messages) and `load` can be injected so
-// tests do not need Chrome.
+// phaseOf. `onScreenshots(url, shots)` is called after each page's run with its decoded screenshots so they are never
+// all held in memory; without it nothing is decoded. `launch`, `lighthouse`, `events` (the emitter of Lighthouse's
+// status messages) and `load` can be injected so tests do not need Chrome.
 export async function runLighthouse(
   urls,
-  { launch, lighthouse, events, load = loadDefaults, onProgress = () => {}, onStatus = () => {}, runs = 1 } = {}
+  {
+    launch,
+    lighthouse,
+    events,
+    load = loadDefaults,
+    onProgress = () => {},
+    onStatus = () => {},
+    onScreenshots,
+    runs = 1
+  } = {}
 ) {
   let chrome
   const fail = (message) => urls.map(() => ({ error: message }))
@@ -236,7 +267,15 @@ export async function runLighthouse(
   try {
     const results = []
     for (const url of urls) {
-      results.push(await auditOne(url, { lighthouse, port: chrome.port, runs, onRun }))
+      const { result, shots } = await auditOne(url, {
+        lighthouse,
+        port: chrome.port,
+        runs,
+        onRun,
+        withScreenshots: Boolean(onScreenshots)
+      })
+      if (shots) await onScreenshots(url, shots)
+      results.push(result)
       onProgress(results.length)
     }
     return results

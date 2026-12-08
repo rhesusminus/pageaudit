@@ -1,11 +1,12 @@
-// Accessibility checks: form labels, duplicate ids and the main landmark.
+// Accessibility checks: form labels, button names, duplicate ids and the main landmark.
 import { SOURCES } from '../../sources.js'
 import { evidence } from '../evidence.js'
 import { elementsById } from '../ids.js'
 import { seoIssue, snippet } from '../snippet.js'
-import { accessibleName, hasBrokenLabelledBy, namedByScript } from './accname.js'
+import { accessibleName, hasBrokenLabelledBy, hasVisibleImage, namedByScript } from './accname.js'
 
 const CONTROLS = 'input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image]), select, textarea'
+const BUTTONS = 'button, [role="button" i]:not(a[href], img, input)'
 const ID_REFERENCES = ['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'for']
 
 const issue = ($, el, fields) =>
@@ -58,8 +59,7 @@ function namedByLabel($) {
 const hasOwnName = ($, el) =>
   Boolean(accessibleName($, el, { content: false })) || namedByScript($, el, { content: false })
 
-function checkFormLabels($) {
-  const labelled = namedByLabel($)
+function checkFormLabels($, labelled) {
   return $(CONTROLS)
     .toArray()
     .filter((el) => $(el).attr('aria-hidden') !== 'true' && !labelled(el) && !hasOwnName($, el))
@@ -71,6 +71,29 @@ function checkFormLabels($) {
         message: hasBrokenLabelledBy($, el)
           ? 'Form field has no accessible name, its aria-labelledby points at nothing usable'
           : 'Form field has no label (screen readers cannot say what to enter)'
+      })
+    )
+}
+
+// A button whose only content is an image is reported by the image checks, so it is skipped here.
+const isNamedButton = ($, el, labelled) =>
+  Boolean(accessibleName($, el, { images: false })) ||
+  namedByScript($, el, { images: false }) ||
+  (el.name === 'button' && labelled(el)) ||
+  hasVisibleImage(el)
+
+function checkButtonNames($, labelled) {
+  return $(BUTTONS)
+    .toArray()
+    .filter((el) => $(el).attr('aria-hidden') !== 'true' && !isNamedButton($, el, labelled))
+    .map((el) =>
+      issue($, el, {
+        type: 'button-no-name',
+        severity: 'error',
+        source: SOURCES.nameRoleValue,
+        message: hasBrokenLabelledBy($, el)
+          ? 'Button has no accessible name, its aria-labelledby points at nothing usable'
+          : 'Button has no accessible name (no text, aria-label or title)'
       })
     )
 }
@@ -117,4 +140,12 @@ function checkMainLandmark($) {
   ]
 }
 
-export const checkA11y = ($) => [...checkFormLabels($), ...checkDuplicateIds($), ...checkMainLandmark($)]
+export function checkA11y($) {
+  const labelled = namedByLabel($)
+  return [
+    ...checkFormLabels($, labelled),
+    ...checkButtonNames($, labelled),
+    ...checkDuplicateIds($),
+    ...checkMainLandmark($)
+  ]
+}

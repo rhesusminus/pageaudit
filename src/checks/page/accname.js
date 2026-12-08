@@ -86,19 +86,36 @@ const targetName = perElement(($, target) => text($(target).attr('aria-label')) 
 // scanned again for every reference.
 const labelledByText = ($, el) => joinCapped(labelledByTargets($, el), (target) => targetName($, target))
 
-// The images inside an element that are not explicitly hidden, on their own or through an ancestor within it, in
-// document order. A plain walk that skips hidden subtrees: cheerio's find sorts what it finds, comparing positions
-// among siblings, which grows faster than the number of images when they are siblings.
-export function visibleImages(el) {
-  const images = []
-  const walk = (node) => {
-    if (node.type !== 'tag' || isHidden(node)) return
-    if (node.name === 'img') images.push(node)
-    node.children.forEach(walk)
+const NO_IMAGES = { first: undefined, allEmptyAlt: true }
+
+const emptyAlt = (img) => (img.attribs.alt ?? '').trim() === '' && !isBound(img, 'alt')
+
+// What the images under a list of nodes add up to: the first visible one, and whether every visible one has an empty
+// alt that no script fills in (true when there are none).
+function combineImages(nodes) {
+  let first
+  let allEmptyAlt = true
+  for (const node of nodes) {
+    const below = imagesOfNode(null, node)
+    first ??= below.first
+    allEmptyAlt &&= below.allEmptyAlt
   }
-  el.children.forEach(walk)
-  return images
+  return first === undefined && allEmptyAlt ? NO_IMAGES : { first, allEmptyAlt }
 }
+
+// Explicitly hidden subtrees hold no visible image. Kept per node, so controls nested inside each other (role=button
+// can nest to any depth) reuse what is below them instead of walking it again.
+const imagesOfNode = perElement((_, node) => {
+  if (node.type !== 'tag' || isHidden(node)) return NO_IMAGES
+  if (node.name === 'img') return { first: node, allEmptyAlt: emptyAlt(node) }
+  return combineImages(node.children)
+})
+
+// The visible images inside an element: `first`, the first one or undefined, and `allEmptyAlt`, whether every one
+// has an empty alt that no script fills in.
+export const visibleImagesIn = (el) => combineImages(el.children)
+
+export const hasVisibleImage = (el) => visibleImagesIn(el).first !== undefined
 
 // `images: false` leaves image alt out, for the check that reports images on their own.
 // `content: false` ignores what is inside the element, for form fields whose content is not a name.

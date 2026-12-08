@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { mainArea } from '../src/checks/page/content.js'
+import { checkFavicon } from '../src/checks/page/favicon.js'
 import { checkHeadings } from '../src/checks/page/headings.js'
 import { checkHreflang, validHreflang } from '../src/checks/page/hreflang.js'
 import { checkHygiene } from '../src/checks/page/hygiene.js'
@@ -492,6 +493,37 @@ test('social: complete Open Graph and a card are fine', () => {
   assert.deepEqual(checkSocial(parse(OG + TWITTER)), [])
 })
 
+test('social: relative, root-relative and protocol-relative preview images are flagged per tag', () => {
+  const head = (tags) =>
+    `<meta property="og:title" content="t"><meta property="og:description" content="d">${TWITTER}${tags}`
+  for (const url of ['og.png', '/img/og.png', '//cdn.a.test/og.png']) {
+    const issues = checkSocial(parse(head(`<meta property="og:image" content="${url}">`)))
+    assert.deepEqual(types(issues), ['preview-image-not-absolute'], url)
+    assert.equal(issues[0].severity, 'info')
+    assert.equal(issues[0].category, 'best-practice')
+    assert.match(issues[0].message, /og:image/)
+    assert.match(issues[0].context, new RegExp(url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
+  const both = checkSocial(
+    parse(head('<meta property="og:image" content="/og.png"><meta name="twitter:image" content="card.png">'))
+  )
+  assert.deepEqual(types(both), ['preview-image-not-absolute', 'preview-image-not-absolute'])
+  assert.match(both[0].message, /og:image/)
+  assert.match(both[1].message, /twitter:image/)
+  // Absolute http(s) in any case is accepted, and a missing image does not add a second issue.
+  assert.deepEqual(
+    checkSocial(
+      parse(
+        head(
+          '<meta property="og:image" content="HTTPS://a.test/og.png"><meta name="twitter:image" content="http://a.test/t.png">'
+        )
+      )
+    ),
+    []
+  )
+  assert.deepEqual(types(checkSocial(parse(head('')))), ['incomplete-open-graph'])
+})
+
 test('indexing: noindex is a warning, also from the googlebot tag and "none"', () => {
   for (const html of [
     '<meta name="robots" content="noindex, follow">',
@@ -661,7 +693,7 @@ test('indexing: the context shows the tag that holds the directive', () => {
 })
 
 test('social: twitter:card as a property and og tags with name= are accepted', () => {
-  const html = `<meta name="og:title" content="t"><meta name="og:description" content="d"><meta property="og:image" content="i"><meta property="twitter:card" content="summary">`
+  const html = `<meta name="og:title" content="t"><meta name="og:description" content="d"><meta property="og:image" content="https://a.test/i.png"><meta property="twitter:card" content="summary">`
   assert.deepEqual(checkSocial(parse(html)), [])
 })
 
@@ -715,7 +747,7 @@ test('facts: robots joins every robots and googlebot tag', async () => {
 })
 
 test('social: an empty tag in front of a filled one does not hide it', () => {
-  const html = `<meta property="og:title" content=""><meta name="og:title" content="t"><meta property="og:description" content="d"><meta property="og:image" content="i"><meta property="twitter:card" content=""><meta name="twitter:card" content="summary">`
+  const html = `<meta property="og:title" content=""><meta name="og:title" content="t"><meta property="og:description" content="d"><meta property="og:image" content="https://a.test/i.png"><meta property="twitter:card" content=""><meta name="twitter:card" content="summary">`
   assert.deepEqual(checkSocial(parse(html)), [])
 })
 
@@ -1155,4 +1187,49 @@ test('fixture bad-hreflang.html: invalid code, relative URL, conflicting duplica
     'relative-hreflang'
   ])
   assert.deepEqual(checkHreflang(fixture('hreflang.html'), { url: 'https://fixtures.test/hreflang.html' }), [])
+})
+
+test('favicon: home page without an icon link is info, each accepted rel form passes', () => {
+  const home = { url: 'https://a.test/' }
+  const missing = checkFavicon(parse('<head><title>Home</title></head>'), home)
+  assert.deepEqual(types(missing), ['missing-favicon'])
+  assert.equal(missing[0].severity, 'info')
+  assert.equal(missing[0].category, 'seo')
+  assert.match(missing[0].source, /favicon-in-search/)
+  for (const rel of ['icon', 'shortcut icon', 'SHORTCUT ICON', 'apple-touch-icon', 'apple-touch-icon-precomposed']) {
+    assert.deepEqual(checkFavicon(parse(`<head><link rel="${rel}" href="/favicon.ico"></head>`), home), [], rel)
+  }
+})
+
+test('favicon: a data: URL icon gives Google nothing to crawl, a real icon next to it passes', () => {
+  const home = { url: 'https://a.test/' }
+  for (const href of ['data:,', 'DATA:image/png;base64,iVBORw0KGgo=']) {
+    const issues = checkFavicon(parse(`<head><link rel=icon href="${href}"></head>`), home)
+    assert.deepEqual(types(issues), ['missing-favicon'], href)
+    assert.match(issues[0].message, /data: URL/)
+    assert.match(issues[0].context, /<link rel="icon"/)
+  }
+  assert.deepEqual(
+    checkFavicon(parse('<head><link rel=icon href="data:,"><link rel=apple-touch-icon href="/t.png"></head>'), home),
+    []
+  )
+})
+
+test('favicon: subpages and missing URLs are skipped, empty href still counts as missing', () => {
+  assert.deepEqual(checkFavicon(parse('<head></head>'), { url: 'https://a.test/about' }), [])
+  assert.deepEqual(checkFavicon(parse('<head></head>')), [])
+  assert.deepEqual(types(checkFavicon(parse('<head><link rel="icon" href=""></head>'), { url: 'https://a.test/' })), [
+    'missing-favicon'
+  ])
+  assert.deepEqual(
+    types(checkFavicon(parse('<head><link rel="icon" href="   "></head>'), { url: 'https://a.test/' })),
+    ['missing-favicon']
+  )
+  assert.deepEqual(types(checkFavicon(parse('<head><link rel="icon"></head>'), { url: 'https://a.test/' })), [
+    'missing-favicon'
+  ])
+  assert.deepEqual(
+    types(checkFavicon(parse('<head><link rel="mask-icon" href="/pin.svg"></head>'), { url: 'https://a.test/' })),
+    ['missing-favicon']
+  )
 })

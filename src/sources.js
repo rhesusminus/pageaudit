@@ -1,6 +1,7 @@
 // Documentation each rule is based on. Referenced from the `source` field of every issue.
 export const SOURCES = {
   title: 'https://developers.google.com/search/docs/appearance/title-link',
+  favicon: 'https://developers.google.com/search/docs/appearance/favicon-in-search',
   snippet: 'https://developers.google.com/search/docs/appearance/snippet',
   hreflang: 'https://developers.google.com/search/docs/specialty/international/localized-versions',
   canonical: 'https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls',
@@ -38,6 +39,7 @@ export const SOURCES = {
     'https://blogs.bing.com/webmaster/september-2023/Announcing-new-options-for-webmasters-to-control-usage-of-their-content-in-Bing-Chat',
   formLabels: 'https://www.w3.org/WAI/tutorials/forms/labels/',
   linkPurpose: 'https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context.html',
+  nameRoleValue: 'https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html',
   landmarks: 'https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions/',
   htmlId: 'https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/id',
   mixedContent: 'https://web.dev/articles/what-is-mixed-content',

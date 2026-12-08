@@ -118,7 +118,8 @@ test('contentWriter: stages each page, drops the content from it and moves the f
   assert.deepEqual(await writer.finish(), {
     message: `Page content written to ${dir} (1 file)`,
     ok: true,
-    files: new Map([['https://a.test/x', join(dir, 'a.test_x.md')]])
+    files: new Map([['https://a.test/x', join(dir, 'a.test_x.md')]]),
+    screenshots: new Map()
   })
   assert.deepEqual(await readdir(dir), ['a.test_x.md'])
   assert.equal(await readFile(join(dir, 'a.test_x.md'), 'utf8'), 'X')
@@ -234,4 +235,107 @@ test('contentWriter: pages the Markdown failed on are named, the first five and 
       'and 2 more'
     ].join('\n')
   )
+})
+
+const SHOTS = {
+  viewport: { type: 'jpg', data: Buffer.from('vp-data') },
+  fullPage: { type: 'webp', data: Buffer.from('full-data') }
+}
+
+test('contentNames: a base counts as taken when a .viewport.* or .full.* file is in existing', () => {
+  const names = contentNames(
+    ['https://a.test/x', 'https://a.test/y'],
+    new Set(['a.test_x.viewport.jpg', 'a.test_y.full.webp'])
+  )
+  assert.deepEqual([...names.values()], ['a.test_x-2.md', 'a.test_y-2.md'])
+})
+
+test('contentWriter: writes screenshots with their .md file, replaces and removes earlier ones and keeps user images', async (t) => {
+  const dir = await tempDir(t)
+  // Earlier pageaudit run for x (will be replaced) and gone (will be removed), plus an unowned user image.
+  await writeFile(join(dir, 'a.test_x.md'), markdown('https://a.test/x'))
+  await writeFile(join(dir, 'a.test_x.viewport.jpg'), 'old-vp')
+  await writeFile(join(dir, 'a.test_x.full.png'), 'old-full-png')
+  await writeFile(join(dir, 'a.test_gone.md'), markdown('https://a.test/gone'))
+  await writeFile(join(dir, 'a.test_gone.viewport.jpg'), 'gone-vp')
+  await writeFile(join(dir, 'a.test_user.viewport.jpg'), 'mine')
+
+  const { folder } = await prepared(dir)
+  assert.ok(folder.existing.has('a.test_user.viewport.jpg'))
+  assert.ok(folder.earlier.includes('a.test_x.viewport.jpg'))
+  assert.ok(folder.earlier.includes('a.test_gone.viewport.jpg'))
+
+  const writer = contentWriter(dir, ['https://a.test/x', 'https://a.test/user'], folder)
+  await writer.write({ url: 'https://a.test/x', content: markdown('https://a.test/x') })
+  await writer.write({ url: 'https://a.test/user', content: markdown('https://a.test/user') })
+  await writer.writeScreenshots('https://a.test/x', SHOTS)
+  await writer.writeScreenshots('https://a.test/user', { viewport: SHOTS.viewport, fullPage: null })
+
+  const outcome = await writer.finish()
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.message, `Page content written to ${dir} (2 files, 3 screenshots)`)
+  assert.deepEqual(
+    outcome.screenshots,
+    new Map([
+      ['https://a.test/x', { viewport: join(dir, 'a.test_x.viewport.jpg'), fullPage: join(dir, 'a.test_x.full.webp') }],
+      ['https://a.test/user', { viewport: join(dir, 'a.test_user-2.viewport.jpg'), fullPage: null }]
+    ])
+  )
+  assert.deepEqual((await readdir(dir)).sort(), [
+    'a.test_user-2.md',
+    'a.test_user-2.viewport.jpg',
+    'a.test_user.viewport.jpg',
+    'a.test_x.full.webp',
+    'a.test_x.md',
+    'a.test_x.viewport.jpg'
+  ])
+  assert.equal(await readFile(join(dir, 'a.test_user.viewport.jpg'), 'utf8'), 'mine')
+  assert.equal(await readFile(join(dir, 'a.test_x.viewport.jpg'), 'utf8'), 'vp-data')
+  assert.equal(await readFile(join(dir, 'a.test_x.full.webp'), 'utf8'), 'full-data')
+})
+
+test('contentWriter: a failed run keeps earlier images, and a page without a .md file gets no screenshots', async (t) => {
+  const dir = await tempDir(t)
+  await writeFile(join(dir, 'a.test_old.md'), markdown('https://a.test/old'))
+  await writeFile(join(dir, 'a.test_old.viewport.jpg'), 'old-vp')
+
+  const { folder } = await prepared(dir)
+  const writer = contentWriter(dir, ['https://a.test/x', 'https://a.test/no-md'], folder)
+  await writer.write({ url: 'https://a.test/x', content: 'X' })
+  await writer.write({ url: 'https://a.test/no-md' })
+  await writer.writeScreenshots('https://a.test/no-md', SHOTS)
+  await writer.writeScreenshots('https://a.test/x', SHOTS)
+  // A user image appears at the target path during the audit, so nothing moves in and earlier files stay.
+  await writeFile(join(dir, 'a.test_x.viewport.jpg'), 'appeared')
+
+  const outcome = await writer.finish()
+  assert.equal(outcome.ok, false)
+  assert.match(outcome.message, /Could not write .*a\.test_x\.viewport\.jpg: EEXIST/)
+  assert.deepEqual(outcome.files, new Map())
+  assert.deepEqual(outcome.screenshots, new Map())
+  assert.deepEqual((await readdir(dir)).sort(), ['a.test_old.md', 'a.test_old.viewport.jpg', 'a.test_x.viewport.jpg'])
+  assert.equal(await readFile(join(dir, 'a.test_old.viewport.jpg'), 'utf8'), 'old-vp')
+  assert.equal(await readFile(join(dir, 'a.test_x.viewport.jpg'), 'utf8'), 'appeared')
+
+  // Clean run where a page has no .md file: writeScreenshots ignores it so no orphan image is created.
+  const dir2 = await tempDir(t)
+  const writer2 = contentWriter(dir2, ['https://a.test/no-md'], (await prepared(dir2)).folder)
+  await writer2.write({ url: 'https://a.test/no-md' })
+  await writer2.writeScreenshots('https://a.test/no-md', SHOTS)
+  const outcome2 = await writer2.finish()
+  assert.equal(outcome2.ok, true)
+  assert.deepEqual(outcome2.screenshots, new Map())
+  assert.deepEqual(await readdir(dir2), [])
+})
+
+test('contentWriter: an earlier image stays if its .md file was replaced by a user file during the audit', async (t) => {
+  const dir = await tempDir(t)
+  await writeFile(join(dir, 'a.test_old.md'), markdown('https://a.test/old'))
+  await writeFile(join(dir, 'a.test_old.viewport.jpg'), 'old-vp')
+  const { folder } = await prepared(dir)
+  const writer = contentWriter(dir, ['https://a.test/x'], folder)
+  await writer.write({ url: 'https://a.test/x', content: 'X' })
+  await writeFile(join(dir, 'a.test_old.md'), 'mine now')
+  assert.equal((await writer.finish()).ok, true)
+  assert.deepEqual((await readdir(dir)).sort(), ['a.test_old.md', 'a.test_old.viewport.jpg', 'a.test_x.md'])
 })

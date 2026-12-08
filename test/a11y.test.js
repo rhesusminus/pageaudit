@@ -261,3 +261,49 @@ test('names: a shop page whose images, alts and headings are set by Vue and Alpi
     ['form-input-no-label']
   )
 })
+
+test('buttons: an empty or svg-only button is an error, text, aria-label, title and svg title name it', () => {
+  const issues = checkA11y(parse('<main><button><svg></svg></button><button></button></main>'))
+  assert.deepEqual(types(issues), ['button-no-name', 'button-no-name'])
+  assert.equal(issues[0].severity, 'error')
+  assert.equal(issues[0].category, 'accessibility')
+  assert.equal(issues[0].message, 'Button has no accessible name (no text, aria-label or title)')
+  assert.match(issues[0].source, /name-role-value/)
+  assert.deepEqual(a11y('<button>Save</button>'), [])
+  assert.deepEqual(a11y('<button aria-label="Menu"><svg></svg></button>'), [])
+  assert.deepEqual(a11y('<button title="Close"></button>'), [])
+  assert.deepEqual(a11y('<button><svg><title>Close</title></svg></button>'), [])
+})
+
+test('buttons: labels, aria-hidden, script bindings and image-only buttons', () => {
+  assert.deepEqual(a11y('<label for="b">Open</label><button id="b"><svg></svg></button>'), [])
+  assert.deepEqual(a11y('<label>Open <button><svg></svg></button></label>'), [])
+  assert.deepEqual(a11y('<button aria-hidden="true"><svg></svg></button>'), [])
+  assert.deepEqual(a11y('<button :aria-label="label"><svg></svg></button>'), [])
+  for (const imgBtn of [
+    '<button><img src="/a.png" alt="" width="1" height="1"></button>',
+    '<div role="button"><img src="/a.png" alt="" width="1" height="1"></div>'
+  ]) {
+    assert.deepEqual(a11y(imgBtn), [], imgBtn)
+    assert.deepEqual(types(checkImages(parse(imgBtn))), ['empty-alt-in-link'], imgBtn)
+  }
+  const namedImgBtn = '<div role="button" aria-label="Close"><img src="/a.png" alt="" width="1" height="1"></div>'
+  assert.deepEqual(types(checkImages(parse(namedImgBtn))), ['empty-alt'])
+})
+
+test('buttons: role=button is checked unless it is a link with href, img or input', () => {
+  assert.deepEqual(a11y('<div role="button"><svg></svg></div>'), ['button-no-name'])
+  assert.deepEqual(a11y('<div role="button" aria-label="Close"><svg></svg></div>'), [])
+  assert.deepEqual(a11y('<a href="/go" role="button"></a>'), [])
+  assert.deepEqual(links('<a href="/go" role="button"></a>'), ['link-no-name'])
+  assert.deepEqual(a11y('<a role="button"></a>'), ['button-no-name'])
+  assert.deepEqual(a11y('<img role="button" alt="Close" src="x.png">'), [])
+  assert.deepEqual(a11y('<input type="button" role="button" value="Go">'), [])
+})
+
+test('buttons: a broken aria-labelledby gives a clearer message', () => {
+  const issues = checkA11y(parse('<main><button aria-labelledby="nope"><svg></svg></button></main>'))
+  assert.deepEqual(types(issues), ['button-no-name'])
+  assert.match(issues[0].message, /aria-labelledby/)
+  assert.deepEqual(a11y('<span id="l">Close</span><button aria-labelledby="l"><svg></svg></button>'), [])
+})

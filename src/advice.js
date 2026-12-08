@@ -76,6 +76,11 @@ export const ADVICE = {
     why: 'When the same page can be reached at several addresses, search engines have to guess which one to list.',
     fix: 'Add a canonical link in the page head that points to the preferred address of this page.'
   },
+  'missing-favicon': {
+    title: 'The home page has no favicon Google can use',
+    why: 'Google shows the site icon next to search results. Without a favicon link on the home page that points to an icon file, results show a generic globe icon instead. Google fetches the file, so a data: URL does not count.',
+    fix: 'Add a <link rel="icon" href="..."> tag in the head of the home page pointing to a square icon whose size is a multiple of 48 pixels, such as 48x48 or 96x96.'
+  },
   'multiple-canonicals': {
     title: 'The page names more than one canonical address',
     why: 'Conflicting signals make search engines ignore the hint or pick the wrong address.',
@@ -226,6 +231,11 @@ export const ADVICE = {
     why: 'X falls back to the Open Graph tags, but without a card type it picks the layout itself, often a small preview.',
     fix: 'Add a twitter:card tag, for example summary_large_image.'
   },
+  'preview-image-not-absolute': {
+    title: 'A link preview image is not a full URL',
+    why: 'Social and chat apps fetch the preview image on their own and expect a full address starting with https://. Relative or protocol-relative paths can leave shared links with no picture.',
+    fix: 'Replace the image path in the tag named in the technical message with its complete address, starting with https://.'
+  },
   noindex: {
     title: 'The page asks search engines to stay away',
     why: 'A noindex tag keeps the page out of search results. That is right for pages like thank-you or login pages, but a disaster on a page that should be found.',
@@ -315,6 +325,11 @@ export const ADVICE = {
     title: 'A form field has no label',
     why: 'Screen reader users hear only "edit text" and cannot tell what to enter. A placeholder is not a label, and clicking the label text cannot focus the field.',
     fix: 'Add a visible <label> linked to the field, or an aria-label where no visible text fits.'
+  },
+  'button-no-name': {
+    title: 'A button has no name',
+    why: 'A button with no text, or only an icon without a description, is announced as just "button", so screen reader users cannot tell what it does.',
+    fix: 'Give the button text, an aria-label, a linked label or an icon title that says what it does.'
   },
   'link-no-name': {
     title: 'A link has no name',

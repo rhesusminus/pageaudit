@@ -2,7 +2,7 @@
 import { SOURCES } from '../../sources.js'
 import { evidence } from '../evidence.js'
 import { seoIssue, snippet } from '../snippet.js'
-import { accessibleName, namedByScript, visibleImages } from './accname.js'
+import { accessibleName, hasVisibleImage, namedByScript } from './accname.js'
 
 const GENERIC_TEXT = new Set(['click here', 'here', 'read more', 'more', 'learn more', 'link', 'this link'])
 
@@ -26,7 +26,7 @@ const isPlaceholderHref = (href) => href === '#' || /^javascript:/i.test(href)
 
 // A link whose only content is an image is reported by the image checks, so it is skipped here.
 function checkName($, el, name) {
-  if (name || visibleImages(el).length || namedByScript($, el, { images: false })) return []
+  if (name || hasVisibleImage(el) || namedByScript($, el, { images: false })) return []
   return [
     issue($, el, {
       type: 'link-no-name',
