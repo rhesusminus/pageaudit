@@ -188,6 +188,11 @@ test('lighthouseFailed: builds an info issue with the same keys as other page is
   assert.deepEqual(Object.keys(issue), ['url', 'id', 'type', 'severity', 'category', 'source', 'message', 'context'])
   assert.match(issue.id, /^lighthouse-failed-[0-9a-f]{8}$/)
   assert.equal(issue.severity, 'info')
+  assert.equal(issue.message, 'Lighthouse could not audit the page: boom')
+  const desktop = lighthouseFailed('https://a.test/', 'boom', 'desktop')
+  assert.notEqual(desktop.id, issue.id)
+  assert.equal(desktop.message, 'Lighthouse could not audit the page on desktop: boom')
+  assert.equal(desktop.context, '')
 })
 
 // Builds an lhr with one failing performance audit of the given shape.

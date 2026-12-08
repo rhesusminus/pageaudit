@@ -310,13 +310,18 @@ export async function runLighthouse(
 // A page Lighthouse could not audit. Only informational so that a runner without Chrome
 // never fails `--fail-on warning`: the static checks still ran. The category is the
 // tooling one because the failed run covered all four Lighthouse categories.
-export const lighthouseFailed = (url, message) => ({
-  url,
-  id: issueId(url, 'lighthouse-failed', ''),
-  type: 'lighthouse-failed',
-  severity: 'info',
-  category: 'best-practice',
-  source: SOURCES.lighthouse,
-  message: `Lighthouse could not audit the page: ${message}`,
-  context: ''
-})
+export const lighthouseFailed = (url, message, device = 'mobile') => {
+  const desktop = device === 'desktop'
+  return {
+    url,
+    id: issueId(url, 'lighthouse-failed', desktop ? 'desktop' : ''),
+    type: 'lighthouse-failed',
+    severity: 'info',
+    category: 'best-practice',
+    source: SOURCES.lighthouse,
+    message: desktop
+      ? `Lighthouse could not audit the page on desktop: ${message}`
+      : `Lighthouse could not audit the page: ${message}`,
+    context: ''
+  }
+}

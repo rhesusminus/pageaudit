@@ -38,6 +38,7 @@ export function buildCoverage(options, inputs, { links, lighthouseRan = false } 
       lighthouse: Boolean(options.lighthouse),
       lighthousePages: inputs.marked.length,
       lighthouseRuns: lighthouse ? (options.lighthouseRuns ?? 1) : null,
+      lighthouseDevice: lighthouse ? (options.lighthouseDevice ?? 'mobile') : null,
       checkLinks: Boolean(links)
     },
     urls: {

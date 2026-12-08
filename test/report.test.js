@@ -103,3 +103,30 @@ test('buildReport: audit descriptions move to lighthouseAudits once, first one w
     false
   )
 })
+
+test('buildReport: lighthouseDesktop is written next to lighthouse and its audit notes hoist into lighthouseAudits', () => {
+  const desktopOnly = {
+    url: 'https://a.test/1',
+    finalUrl: 'https://a.test/1',
+    status: 200,
+    redirects: [],
+    issues: [],
+    facts: null,
+    lighthouseDesktop: lhBlock([auditLine('d', { description: 'Desktop audit.', learnMore: 'https://d.test/' })])
+  }
+  const failedDesktop = {
+    ...desktopOnly,
+    url: 'https://a.test/2',
+    finalUrl: 'https://a.test/2',
+    lighthouse: lhBlock([auditLine('m', { description: 'Mobile audit.' })]),
+    lighthouseDesktop: null
+  }
+  const report = buildReport({ pages: [desktopOnly, failedDesktop], site: [] })
+  assert.equal('lighthouse' in report.pages[0], false)
+  assert.equal('description' in report.pages[0].lighthouseDesktop.audits[0], false)
+  assert.equal(report.pages[1].lighthouseDesktop, null)
+  assert.deepEqual(report.lighthouseAudits, {
+    m: { description: 'Mobile audit.', learnMore: undefined },
+    d: { description: 'Desktop audit.', learnMore: 'https://d.test/' }
+  })
+})

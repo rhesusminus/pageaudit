@@ -48,57 +48,72 @@ const SCORE_RULES = [
 const SCORE_GOOD = 90
 const SCORE_POOR = 50
 
-// The id comes from the page and the rule, as the page issues do, so a rule never has two issues on one page.
-const make = (url, rule, fields) => ({
-  url,
-  id: issueId(url, rule.type, ''),
-  type: rule.type,
-  severity: fields.severity,
-  category: rule.category,
-  source: rule.source ?? SOURCES.lighthouse,
-  message: fields.message,
-  context: fields.context,
-  ...fields.evidence,
-  actual: fields.actual,
-  expected: fields.expected
-})
+// The id comes from the page, the rule and the device, so a rule never collides across mobile and desktop on one page.
+const make = (url, rule, fields, device) => {
+  const desktop = device === 'desktop'
+  return {
+    url,
+    id: issueId(url, rule.type, desktop ? 'desktop' : ''),
+    type: rule.type,
+    severity: fields.severity,
+    category: rule.category,
+    source: rule.source ?? SOURCES.lighthouse,
+    message: fields.message,
+    context: desktop ? `desktop: ${fields.context}` : fields.context,
+    ...fields.evidence,
+    actual: fields.actual,
+    expected: fields.expected
+  }
+}
 
-function metricIssue(url, rule, summary) {
+function metricIssue(url, rule, summary, device) {
   const value = summary.metrics?.[rule.metric]
   const { good, poor } = limits(rule.metric)
   if (typeof value !== 'number' || value <= good) return []
   const severity = value > poor ? 'warning' : 'info'
   const element = rule.metric === 'lcp' ? summary.lcpElement : undefined
+  const lab = device === 'desktop' ? 'desktop lab test' : 'lab test'
   return [
-    make(url, rule, {
-      severity,
-      message: `${rule.name} is ${rule.format(value)} in the lab test (good is ${rule.format(good)} or less)`,
-      context: element?.selector ?? `${rule.name} ${rule.format(value)}`,
-      evidence: element ? { selector: element.selector, ...(element.snippet ? { html: element.snippet } : {}) } : {},
-      actual: value,
-      expected: `at most ${good}${rule.metric === 'cls' ? '' : ' ms'}`
-    })
+    make(
+      url,
+      rule,
+      {
+        severity,
+        message: `${rule.name} is ${rule.format(value)} in the ${lab} (good is ${rule.format(good)} or less)`,
+        context: element?.selector ?? `${rule.name} ${rule.format(value)}`,
+        evidence: element ? { selector: element.selector, ...(element.snippet ? { html: element.snippet } : {}) } : {},
+        actual: value,
+        expected: `at most ${good}${rule.metric === 'cls' ? '' : ' ms'}`
+      },
+      device
+    )
   ]
 }
 
-function scoreIssue(url, rule, summary) {
+function scoreIssue(url, rule, summary, device) {
   const value = summary.scores?.[rule.score]
   if (typeof value !== 'number' || value >= SCORE_GOOD) return []
+  const prefix = device === 'desktop' ? 'desktop Lighthouse' : 'Lighthouse'
   return [
-    make(url, rule, {
-      severity: value < SCORE_POOR ? 'warning' : 'info',
-      message: `The Lighthouse ${rule.name} score is ${value} out of 100 (90 and up is good)`,
-      context: `${rule.score} ${value}`,
-      evidence: {},
-      actual: value,
-      expected: `at least ${SCORE_GOOD}`
-    })
+    make(
+      url,
+      rule,
+      {
+        severity: value < SCORE_POOR ? 'warning' : 'info',
+        message: `The ${prefix} ${rule.name} score is ${value} out of 100 (90 and up is good)`,
+        context: `${rule.score} ${value}`,
+        evidence: {},
+        actual: value,
+        expected: `at least ${SCORE_GOOD}`
+      },
+      device
+    )
   ]
 }
 
 // The issues for one page from its Lighthouse summary, so the exit code, the rules and the reports treat them
 // like any other finding. The audits behind them stay in the summary.
-export const lighthouseIssues = (url, summary) => [
-  ...METRIC_RULES.flatMap((rule) => metricIssue(url, rule, summary)),
-  ...SCORE_RULES.flatMap((rule) => scoreIssue(url, rule, summary))
+export const lighthouseIssues = (url, summary, device = 'mobile') => [
+  ...METRIC_RULES.flatMap((rule) => metricIssue(url, rule, summary, device)),
+  ...SCORE_RULES.flatMap((rule) => scoreIssue(url, rule, summary, device))
 ]

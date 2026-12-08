@@ -118,6 +118,7 @@ const PLAIN_COVERAGE = {
     lighthouse: false,
     lighthousePages: 0,
     lighthouseRuns: null,
+    lighthouseDevice: null,
     checkLinks: false
   },
   urls: { found: 1, audited: 1 },
@@ -584,6 +585,99 @@ test('cli: slow numbers also become issues for pages with the short summary, and
 test('cli: --lighthouse-runs without any Lighthouse run says it has no effect', async (t) => {
   const { stderr } = await runJson(t, [fixtureUrl('good.html'), '--lighthouse-runs', '3'])
   assert.match(stderr, /--lighthouse-runs has no effect/)
+})
+
+test('cli: --lighthouse-device validates its value and warns when Lighthouse is not asked for', async (t) => {
+  for (const bad of ['tablet', '']) {
+    const { code, stderr } = await runCli(t, [fixtureUrl('good.html'), '--lighthouse-device', bad])
+    assert.equal(code, 2)
+    assert.match(stderr, /--lighthouse-device must be "mobile", "desktop" or "both", got "/)
+  }
+  const { code, stderr, report } = await runJson(t, [fixtureUrl('good.html'), '--lighthouse-device', 'desktop'])
+  assert.equal(code, 0)
+  assert.match(stderr, /--lighthouse-device has no effect without --lighthouse or a page picked for Lighthouse\./)
+  assert.equal(report.coverage.settings.lighthouseDevice, null)
+})
+
+test('cli: --lighthouse-device desktop writes lighthouseDesktop without lighthouse and records desktop coverage', async (t) => {
+  const calls = []
+  const slow = { ...detailedSummary, formFactor: 'desktop', scores: { performance: 40 }, metrics: { lcp: 4500 } }
+  const lighthouse = async (list, options) => {
+    calls.push({ list, device: options.device, runs: options.runs })
+    return list.map(() => ({ summary: slow }))
+  }
+  const { report } = await runJson(t, [fixtureUrl('good.html'), '--lighthouse', '--lighthouse-device', 'desktop'], {
+    lighthouse
+  })
+  assert.deepEqual(calls, [{ list: [fixtureUrl('good.html')], device: 'desktop', runs: 1 }])
+  assert.equal('lighthouse' in report.pages[0], false)
+  assert.equal(report.pages[0].lighthouseDesktop.formFactor, 'desktop')
+  assert.equal(report.coverage.settings.lighthouseDevice, 'desktop')
+  assert.equal(
+    report.coverage.notRun.some((n) => n.check === 'lighthouse'),
+    false
+  )
+  assert.match(report.pages[0].issues.find((i) => i.type === 'lcp-slow').message, /in the desktop lab test/)
+})
+
+test('cli: --lighthouse-device both runs mobile then desktop, applies runs and shortSummary to each, and keeps distinct issue ids', async (t) => {
+  const calls = []
+  const lighthouse = async (list, options) => {
+    calls.push({ list, device: options.device, runs: options.runs })
+    const summary = {
+      ...detailedSummary,
+      formFactor: options.device,
+      scores: { performance: 40, seo: 90 },
+      metrics: { lcp: 4500 }
+    }
+    return list.map(() => ({ summary }))
+  }
+  const args = [
+    fixtureUrl('good.html'),
+    fixtureUrl('bad-overlong.html'),
+    '--lighthouse',
+    '--lighthouse-page',
+    fixtureUrl('bad-overlong.html'),
+    '--lighthouse-page',
+    fixtureUrl('missing-page'),
+    '--lighthouse-device',
+    'both',
+    '--lighthouse-runs',
+    '2'
+  ]
+  const { report } = await runJson(t, args, { lighthouse })
+  assert.deepEqual(calls, [
+    { list: [fixtureUrl('good.html'), fixtureUrl('bad-overlong.html')], device: 'mobile', runs: 2 },
+    { list: [fixtureUrl('good.html'), fixtureUrl('bad-overlong.html')], device: 'desktop', runs: 2 }
+  ])
+  assert.equal(report.coverage.settings.lighthouseDevice, 'both')
+  const [unpicked, picked, missing] = report.pages
+  // Unpicked gets shortSummary on both devices; picked gets full detail on both.
+  assert.equal('items' in unpicked.lighthouse.audits[0], false)
+  assert.equal('items' in unpicked.lighthouseDesktop.audits[0], false)
+  assert.deepEqual(picked.lighthouse.audits[0].items, [{ url: 'a.js' }])
+  assert.deepEqual(picked.lighthouseDesktop.audits[0].items, [{ url: 'a.js' }])
+  // Mobile and desktop issues on the same page have distinct ids.
+  const lcpIssues = unpicked.issues.filter((i) => i.type === 'lcp-slow')
+  assert.equal(lcpIssues.length, 2)
+  assert.notEqual(lcpIssues[0].id, lcpIssues[1].id)
+  // Picked non-HTML page gets one lighthouse-failed issue per device with distinct ids.
+  const missingFailed = missing.issues.filter((i) => i.type === 'lighthouse-failed')
+  assert.equal(missingFailed.length, 2)
+  assert.notEqual(missingFailed[0].id, missingFailed[1].id)
+  assert.match(missingFailed[1].message, /on desktop:/)
+})
+
+test('cli: default --lighthouse run matches mobile-only shape with no lighthouseDesktop or desktopScreenshots', async (t) => {
+  const slow = { ...detailedSummary, scores: { performance: 40 }, metrics: { lcp: 4500 } }
+  const lighthouse = async (list) => list.map(() => ({ summary: slow }))
+  const { report } = await runJson(t, [fixtureUrl('good.html'), '--lighthouse'], { lighthouse })
+  assert.equal(report.coverage.settings.lighthouseDevice, 'mobile')
+  assert.equal('lighthouseDesktop' in report.pages[0], false)
+  assert.equal('desktopScreenshots' in report.pages[0], false)
+  const lcp = report.pages[0].issues.find((i) => i.type === 'lcp-slow')
+  assert.equal(lcp.message, 'Largest Contentful Paint is 4.5 s in the lab test (good is 2.5 s or less)')
+  assert.equal(lcp.context, 'Largest Contentful Paint 4.5 s')
 })
 
 test('cli: --lighthouse-runs reaches the runner, 1 without it, and must be a number from 1 to 9', async (t) => {

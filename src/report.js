@@ -65,7 +65,8 @@ function hoistAuditNotes(pages) {
       })
     }
   const blocks = pages.map((page) => lean(page.lighthouse))
-  return { blocks, notes: Object.fromEntries(notes) }
+  const desktopBlocks = pages.map((page) => lean(page.lighthouseDesktop))
+  return { blocks, desktopBlocks, notes: Object.fromEntries(notes) }
 }
 
 // Goes up by one when a field of the JSON report is removed, renamed or changes its meaning. The shape is
@@ -95,11 +96,11 @@ export function buildReport({
 }) {
   const issues = [...pages.flatMap((page) => page.issues), ...site]
   const totals = countSeverities(issues)
-  const { blocks, notes } = hoistAuditNotes(pages)
+  const { blocks, desktopBlocks, notes } = hoistAuditNotes(pages)
   return {
     schemaVersion: SCHEMA_VERSION,
     generatedAt: now.toISOString(),
-    pages: pages.map(({ url, finalUrl, status, redirects, issues, facts, lighthouse }, i) => ({
+    pages: pages.map(({ url, finalUrl, status, redirects, issues, facts, lighthouse, lighthouseDesktop }, i) => ({
       url,
       finalUrl,
       status,
@@ -111,7 +112,8 @@ export function buildReport({
       // Only present for a page that got Lighthouse screenshots in the --content folder.
       ...(screenshotFiles.has(url) ? { screenshots: screenshotFiles.get(url) } : {}),
       // Only present when Lighthouse ran for the page (--lighthouse, --lighthouse-page or a urls file marker).
-      ...(lighthouse === undefined ? {} : { lighthouse: blocks[i] })
+      ...(lighthouse === undefined ? {} : { lighthouse: blocks[i] }),
+      ...(lighthouseDesktop === undefined ? {} : { lighthouseDesktop: desktopBlocks[i] })
     })),
     site: withSiteIds(site),
     // Always present in a report from the CLI, empty when no page loaded.
