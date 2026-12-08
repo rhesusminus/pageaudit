@@ -231,3 +231,33 @@ test('buildDigest: one message on a different element of every page is one patte
   )
   assert.equal(several.moreMessages, 1)
 })
+
+test('buildDigest: desktop Lighthouse populates desktopScores, desktopLighthouseAudits, page desktop and desktopScreenshots', () => {
+  const mobile = lhBlock([auditLine('image-alt', { score: 0.5 })], { scores: { seo: 60 } })
+  const desktop = lhBlock([auditLine('unused-css', { score: 0.2 })], {
+    scores: { seo: 90 },
+    omittedAudits: 2,
+    warnings: ['slow CPU']
+  })
+  const pages = [
+    page('https://a.test/a', [], { lighthouse: mobile, lighthouseDesktop: desktop }),
+    page('https://a.test/old', [], { finalUrl: 'https://a.test/a', lighthouse: mobile, lighthouseDesktop: desktop }),
+    page('https://a.test/b', [], {
+      lighthouseDesktop: lhBlock([auditLine('unused-css', { score: 0 })], { scores: { seo: 70 } })
+    })
+  ]
+  const desktopScreenshotFiles = new Map([['https://a.test/a', { viewport: 'a.desktop-viewport.jpg', fullPage: null }]])
+  const digest = buildDigest(buildReport({ pages, site: [] }), { desktopScreenshotFiles })
+  assert.deepEqual(digest.scores, { pages: 1, scores: { seo: 60 } })
+  assert.deepEqual(digest.desktopScores, { pages: 2, scores: { seo: 80 } })
+  assert.deepEqual(
+    digest.desktopLighthouseAudits.map(({ id, pages, worstScore, urls }) => ({ id, pages, worstScore, urls })),
+    [{ id: 'unused-css', pages: 2, worstScore: 0, urls: ['https://a.test/b', 'https://a.test/a'] }]
+  )
+  assert.deepEqual(digest.pages[0].desktop, { scores: { seo: 90 }, omittedAudits: 2, lighthouseWarnings: 1 })
+  assert.deepEqual(digest.pages[0].desktopScreenshots, { viewport: 'a.desktop-viewport.jpg', fullPage: null })
+  assert.equal('scores' in digest.pages[2], false)
+  assert.deepEqual(digest.pages[2].desktop, { scores: { seo: 70 } })
+  assert.match(digest.about, /desktopScreenshots/)
+  assert.match(digest.about, /desktopScores/)
+})

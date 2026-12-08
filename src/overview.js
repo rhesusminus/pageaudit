@@ -52,11 +52,9 @@ export function pageHealth(pages) {
 }
 
 // Mean Lighthouse score per category over the pages that were audited, or null without any.
-export function averageScores(pages) {
+export function averageScores(pages, key = 'lighthouse') {
   // Inputs that redirect to the same page share one Lighthouse run, count it once.
-  const runs = [
-    ...new Map(pages.filter((page) => page.lighthouse).map((page) => [page.finalUrl, page.lighthouse])).values()
-  ]
+  const runs = [...new Map(pages.filter((page) => page[key]).map((page) => [page.finalUrl, page[key]])).values()]
   if (!runs.length) return null
   const ids = Object.keys(runs[0].scores)
   const average = (id) => {
