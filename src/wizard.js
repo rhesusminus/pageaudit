@@ -138,6 +138,12 @@ const CHECKS = {
   links: { label: 'Internal links', hint: 'where the internal links lead, more requests', flag: '--check-links' }
 }
 
+const LIGHTHOUSE_DEVICES = [
+  { value: 'mobile', label: 'Mobile' },
+  { value: 'desktop', label: 'Desktop' },
+  { value: 'both', label: 'Both' }
+]
+
 // The report files that can be written next to the terminal report.
 const REPORTS = {
   html: { label: 'HTML report', hint: 'one file to show a customer' },
@@ -193,12 +199,31 @@ const optional = (value) => {
 }
 
 // The command line arguments that run the audit the answers describe.
-export function answersToArgs({ source, input, limit, checks = [], html, title, client, logo, json, digest, content }) {
+export function answersToArgs({
+  source,
+  input,
+  limit,
+  checks = [],
+  lighthouseDevice,
+  html,
+  title,
+  client,
+  logo,
+  json,
+  digest,
+  content
+}) {
   const args = SOURCES[source].args(input)
   const max = limit?.trim()
   if (max && max !== NO_LIMIT) args.push('--limit', max)
   // In a fixed order, so the command does not depend on the order the checks were picked in.
-  for (const [name, { flag }] of Object.entries(CHECKS)) if (checks.includes(name)) args.push(flag)
+  for (const [name, { flag }] of Object.entries(CHECKS)) {
+    if (!checks.includes(name)) continue
+    args.push(flag)
+    if (name === 'lighthouse' && lighthouseDevice && lighthouseDevice !== 'mobile') {
+      args.push('--lighthouse-device', lighthouseDevice)
+    }
+  }
   if (html?.trim()) {
     args.push('--html', html.trim())
     const heading = title?.trim()
@@ -331,7 +356,16 @@ const checkQuestions = (streams) => ({
       options: Object.entries(CHECKS).map(([value, { label, hint }]) => ({ value, label, hint })),
       required: false,
       ...streams
-    })
+    }),
+  lighthouseDevice: ({ checks }) =>
+    checks.includes('lighthouse')
+      ? select({
+          message: 'Which device should Lighthouse emulate?',
+          options: LIGHTHOUSE_DEVICES,
+          initialValue: 'mobile',
+          ...streams
+        })
+      : undefined
 })
 
 // The questions about the HTML report, asked only when it was picked. `stem` gives the suggested report name.

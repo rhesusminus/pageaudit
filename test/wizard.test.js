@@ -157,6 +157,23 @@ test('wizard: each picked check adds its option, in a fixed order', () => {
     '--lighthouse',
     '--check-links'
   ])
+  assert.deepEqual(answersToArgs({ ...pages, checks: ['lighthouse'], lighthouseDevice: 'mobile' }), [
+    'https://a.test/',
+    '--lighthouse'
+  ])
+  assert.deepEqual(answersToArgs({ ...pages, checks: ['lighthouse'], lighthouseDevice: 'desktop' }), [
+    'https://a.test/',
+    '--lighthouse',
+    '--lighthouse-device',
+    'desktop'
+  ])
+  assert.deepEqual(answersToArgs({ ...pages, checks: ['links', 'lighthouse'], lighthouseDevice: 'both' }), [
+    'https://a.test/',
+    '--lighthouse',
+    '--lighthouse-device',
+    'both',
+    '--check-links'
+  ])
 })
 
 test('wizard: returns the arguments for the typed pages, without asking for a limit', async () => {
@@ -185,13 +202,29 @@ test('wizard: asks for a URL file, and an empty limit audits all and is shown as
 
 test('wizard: asks for extra checks', async () => {
   const page = [ENTER, 'https://a.test/\r']
-  assert.deepEqual(await ask(...page, SPACE + ENTER, ENTER, RUN), ['https://a.test/', '--lighthouse'])
+  assert.deepEqual(await ask(...page, SPACE + ENTER, ENTER, ENTER, RUN), ['https://a.test/', '--lighthouse'])
   assert.deepEqual(await ask(...page, DOWN + SPACE + ENTER, ENTER, RUN), ['https://a.test/', '--check-links'])
-  assert.deepEqual(await ask(...page, SPACE + DOWN + SPACE + ENTER, ENTER, RUN), [
+  assert.deepEqual(await ask(...page, SPACE + DOWN + SPACE + ENTER, ENTER, ENTER, RUN), [
     'https://a.test/',
     '--lighthouse',
     '--check-links'
   ])
+})
+
+test('wizard: asks for the Lighthouse device only when Lighthouse is picked', async () => {
+  const page = [ENTER, 'https://a.test/\r']
+  const noLighthouse = await askShown(...page, DOWN + SPACE + ENTER, ENTER, RUN)
+  assert.doesNotMatch(noLighthouse.shown, /Which device should Lighthouse emulate\?/)
+
+  const mobile = await askShown(...page, SPACE + ENTER, ENTER, ENTER, RUN)
+  assert.match(mobile.shown, /Which device should Lighthouse emulate\?/)
+  assert.deepEqual(mobile.args, ['https://a.test/', '--lighthouse'])
+
+  const desktop = await askShown(...page, SPACE + ENTER, DOWN + ENTER, ENTER, RUN)
+  assert.deepEqual(desktop.args, ['https://a.test/', '--lighthouse', '--lighthouse-device', 'desktop'])
+
+  const both = await askShown(...page, SPACE + ENTER, DOWN + DOWN + ENTER, ENTER, RUN)
+  assert.deepEqual(both.args, ['https://a.test/', '--lighthouse', '--lighthouse-device', 'both'])
 })
 
 test('wizard: shows the command before asking whether to run it', async () => {
