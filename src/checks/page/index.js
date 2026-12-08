@@ -4,6 +4,7 @@ import { checkA11y } from './a11y.js'
 import { pageAuthorship } from './authorship.js'
 import { visibleTextStart } from './content.js'
 import { checkEscapedText } from './escaped-text.js'
+import { checkFavicon } from './favicon.js'
 import { checkHeadings } from './headings.js'
 import { checkHreflang } from './hreflang.js'
 import { checkHygiene } from './hygiene.js'
@@ -29,6 +30,7 @@ export const checkHtml = ($, page = {}) => [
   ...checkA11y($),
   ...checkLinks($),
   ...checkMeta($),
+  ...checkFavicon($, page),
   ...checkEscapedText($),
   ...checkHeadings($),
   ...checkIndexing($),

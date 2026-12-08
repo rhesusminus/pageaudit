@@ -76,6 +76,11 @@ export const ADVICE = {
     why: 'When the same page can be reached at several addresses, search engines have to guess which one to list.',
     fix: 'Add a canonical link in the page head that points to the preferred address of this page.'
   },
+  'missing-favicon': {
+    title: 'The home page has no favicon Google can use',
+    why: 'Google shows the site icon next to search results. Without a favicon link on the home page that points to an icon file, results show a generic globe icon instead. Google fetches the file, so a data: URL does not count.',
+    fix: 'Add a <link rel="icon" href="..."> tag in the head of the home page pointing to a square icon whose size is a multiple of 48 pixels, such as 48x48 or 96x96.'
+  },
   'multiple-canonicals': {
     title: 'The page names more than one canonical address',
     why: 'Conflicting signals make search engines ignore the hint or pick the wrong address.',

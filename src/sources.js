@@ -1,6 +1,7 @@
 // Documentation each rule is based on. Referenced from the `source` field of every issue.
 export const SOURCES = {
   title: 'https://developers.google.com/search/docs/appearance/title-link',
+  favicon: 'https://developers.google.com/search/docs/appearance/favicon-in-search',
   snippet: 'https://developers.google.com/search/docs/appearance/snippet',
   hreflang: 'https://developers.google.com/search/docs/specialty/international/localized-versions',
   canonical: 'https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls',

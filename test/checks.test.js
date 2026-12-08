@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { mainArea } from '../src/checks/page/content.js'
+import { checkFavicon } from '../src/checks/page/favicon.js'
 import { checkHeadings } from '../src/checks/page/headings.js'
 import { checkHreflang, validHreflang } from '../src/checks/page/hreflang.js'
 import { checkHygiene } from '../src/checks/page/hygiene.js'
@@ -1186,4 +1187,49 @@ test('fixture bad-hreflang.html: invalid code, relative URL, conflicting duplica
     'relative-hreflang'
   ])
   assert.deepEqual(checkHreflang(fixture('hreflang.html'), { url: 'https://fixtures.test/hreflang.html' }), [])
+})
+
+test('favicon: home page without an icon link is info, each accepted rel form passes', () => {
+  const home = { url: 'https://a.test/' }
+  const missing = checkFavicon(parse('<head><title>Home</title></head>'), home)
+  assert.deepEqual(types(missing), ['missing-favicon'])
+  assert.equal(missing[0].severity, 'info')
+  assert.equal(missing[0].category, 'seo')
+  assert.match(missing[0].source, /favicon-in-search/)
+  for (const rel of ['icon', 'shortcut icon', 'SHORTCUT ICON', 'apple-touch-icon', 'apple-touch-icon-precomposed']) {
+    assert.deepEqual(checkFavicon(parse(`<head><link rel="${rel}" href="/favicon.ico"></head>`), home), [], rel)
+  }
+})
+
+test('favicon: a data: URL icon gives Google nothing to crawl, a real icon next to it passes', () => {
+  const home = { url: 'https://a.test/' }
+  for (const href of ['data:,', 'DATA:image/png;base64,iVBORw0KGgo=']) {
+    const issues = checkFavicon(parse(`<head><link rel=icon href="${href}"></head>`), home)
+    assert.deepEqual(types(issues), ['missing-favicon'], href)
+    assert.match(issues[0].message, /data: URL/)
+    assert.match(issues[0].context, /<link rel="icon"/)
+  }
+  assert.deepEqual(
+    checkFavicon(parse('<head><link rel=icon href="data:,"><link rel=apple-touch-icon href="/t.png"></head>'), home),
+    []
+  )
+})
+
+test('favicon: subpages and missing URLs are skipped, empty href still counts as missing', () => {
+  assert.deepEqual(checkFavicon(parse('<head></head>'), { url: 'https://a.test/about' }), [])
+  assert.deepEqual(checkFavicon(parse('<head></head>')), [])
+  assert.deepEqual(types(checkFavicon(parse('<head><link rel="icon" href=""></head>'), { url: 'https://a.test/' })), [
+    'missing-favicon'
+  ])
+  assert.deepEqual(
+    types(checkFavicon(parse('<head><link rel="icon" href="   "></head>'), { url: 'https://a.test/' })),
+    ['missing-favicon']
+  )
+  assert.deepEqual(types(checkFavicon(parse('<head><link rel="icon"></head>'), { url: 'https://a.test/' })), [
+    'missing-favicon'
+  ])
+  assert.deepEqual(
+    types(checkFavicon(parse('<head><link rel="mask-icon" href="/pin.svg"></head>'), { url: 'https://a.test/' })),
+    ['missing-favicon']
+  )
 })
