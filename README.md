@@ -116,7 +116,7 @@ Rules follow what Google and the W3C actually specify rather than SEO folklore, 
 - **Site checks:** duplicate titles, descriptions and `h1`s, canonicals and hreflang pairs across pages, `robots.txt` (pages blocked from Googlebot or AI search crawlers), sitemap entries and files, and security and compression headers.
 - **With `--check-links`:** broken internal links, links to redirects or non-canonical URLs, and orphan pages.
 
-[docs/checks.md](docs/checks.md) lists every rule, its severity and its source documentation.
+[docs/checks.md](docs/checks.md) lists every rule, its severity and its source documentation. [docs/ideas.md](docs/ideas.md) lists ideas for later and the ones dropped, with the reasons.
 
 ## Web server
 
