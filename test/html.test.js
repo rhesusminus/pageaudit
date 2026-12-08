@@ -552,3 +552,32 @@ test('renderHtml: no structured data is not styled as a missing item', () => {
   const out = renderHtml(wrap([page('https://a.test/', [], { facts: { ...facts, jsonLdTypes: [] } })]))
   assert.match(out, /None found/)
 })
+
+test('renderHtml: renders desktop Lighthouse alone and alongside mobile with labeled cover scores and page headings', () => {
+  const desktopLh = {
+    ...lighthouse,
+    formFactor: 'desktop',
+    scores: { performance: 99, accessibility: 85, 'best-practices': 90, seo: 100 }
+  }
+  const desktopOnly = renderHtml(wrap([page('https://a.test/', [], { lighthouseDesktop: desktopLh })]))
+  assert.match(desktopOnly, /<p class="rings-heading">Desktop<\/p>/)
+  assert.match(desktopOnly, /aria-label="Desktop speed and quality scores"/)
+  assert.match(desktopOnly, /<h4>Speed and quality test \(desktop\)<\/h4>/)
+  assert.match(desktopOnly, /Google Lighthouse, a speed and quality test/)
+  assert.doesNotMatch(desktopOnly, /<p class="rings-heading">Mobile<\/p>/)
+
+  const mobileLh = { ...lighthouse, formFactor: 'mobile' }
+  const both = renderHtml(wrap([page('https://a.test/', [], { lighthouse: mobileLh, lighthouseDesktop: desktopLh })]))
+  assert.match(both, /<p class="rings-heading">Mobile<\/p>/)
+  assert.match(both, /<p class="rings-heading">Desktop<\/p>/)
+  assert.match(both, /aria-label="Mobile speed and quality scores"/)
+  assert.match(both, /aria-label="Desktop speed and quality scores"/)
+  assert.match(both, /<h4>Speed and quality test \(mobile\)<\/h4>/)
+  assert.match(both, /<h4>Speed and quality test \(desktop\)<\/h4>/)
+  assert.ok(both.indexOf('Speed and quality test (mobile)') < both.indexOf('Speed and quality test (desktop)'))
+
+  // Mobile-only keeps the original unlabeled layout.
+  const mobileOnly = renderHtml(wrap([page('https://a.test/', [], { lighthouse: mobileLh })]))
+  assert.doesNotMatch(mobileOnly, /class="rings-heading"/)
+  assert.match(mobileOnly, /<h4>Speed and quality test<\/h4>/)
+})

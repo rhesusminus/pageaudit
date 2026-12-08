@@ -83,6 +83,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .facts-line dt { color: var(--cover-dim); font-size: 0.875rem; }
 .facts-line dd { margin: 0; font-weight: 600; }
 .rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 1.5rem 1rem; margin-top: 2.5rem; max-width: 40rem; }
+.rings-heading { margin: 2rem 0 0; color: var(--cover-dim); font-size: 0.875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.rings-heading + .rings { margin-top: 0.85rem; }
 .rings-note { margin: 1.25rem 0 0; color: var(--cover-dim); font-size: 0.875rem; }
 .ring { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; }
 .ring svg { width: 6.5rem; height: 6.5rem; margin-bottom: 0.35rem; overflow: visible; }

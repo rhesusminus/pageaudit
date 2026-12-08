@@ -50,16 +50,23 @@ function ring(id, score) {
   </li>`
 }
 
-function coverScores(scores) {
-  if (!scores) return ''
+function scoreRings(scores, heading = '') {
   const note = scores.pages > 1 ? `Average of ${plural(scores.pages, 'page')} tested for speed and quality.` : ''
-  return markup`<ul class="rings" aria-label="Speed and quality scores">
+  const aria = heading ? `${heading} speed and quality scores` : 'Speed and quality scores'
+  return markup`${heading ? markup`<p class="rings-heading">${heading}</p>` : ''}
+    <ul class="rings" aria-label="${aria}">
       ${Object.entries(scores.scores).map(([id, score]) => ring(id, score))}
     </ul>
     ${note ? markup`<p class="rings-note">${note}</p>` : ''}`
 }
 
-export function cover({ report, title, client, logo, timeZone, scores, verdict }) {
+function coverScores(scores, desktopScores) {
+  if (!scores && !desktopScores) return ''
+  if (scores && desktopScores) return markup`${scoreRings(scores, 'Mobile')}${scoreRings(desktopScores, 'Desktop')}`
+  return scores ? scoreRings(scores) : scoreRings(desktopScores, 'Desktop')
+}
+
+export function cover({ report, title, client, logo, timeZone, scores, desktopScores, verdict }) {
   return markup`<header class="cover">
     <div class="wrap">
       ${logo ? markup`<img class="logo" src="${logo}" alt="${client ? '' : 'Logo'}" />` : ''}
@@ -76,7 +83,7 @@ export function cover({ report, title, client, logo, timeZone, scores, verdict }
           <dd>${report.summary.pages}</dd>
         </div>
       </dl>
-      ${coverScores(scores)}
+      ${coverScores(scores, desktopScores)}
     </div>
   </header>`
 }
@@ -234,11 +241,12 @@ function metricRow([key, { label }], metrics) {
   </tr>`
 }
 
-function lighthouseBlock(lighthouse, auditNotes) {
+function lighthouseBlock(lighthouse, auditNotes, device = '') {
   if (!lighthouse) return ''
   const audits = lighthouse.audits.slice(0, MAX_AUDITS)
   const more = lighthouse.audits.length - audits.length + (lighthouse.omittedAudits ?? 0)
-  return markup`<h4>Speed and quality test</h4>
+  const heading = device ? `Speed and quality test (${device})` : 'Speed and quality test'
+  return markup`<h4>${heading}</h4>
     <ul class="chips">
       ${Object.entries(lighthouse.scores).map(([id, score]) => markup`<li class="chip chip-${score === null ? 'unknown' : scoreBand(score)}">${CATEGORY_NAMES[id] ?? id} <strong>${score ?? 'n/a'}</strong></li>`)}
     </ul>
@@ -261,6 +269,7 @@ function lighthouseBlock(lighthouse, auditNotes) {
 }
 
 function pageBody(page, auditNotes) {
+  const both = Boolean(page.lighthouse && page.lighthouseDesktop)
   return markup`<div class="page-body">
     ${redirectList(page)} ${pageFacts(page.facts)} ${moreFacts(page.facts)}
     ${
@@ -271,7 +280,8 @@ function pageBody(page, auditNotes) {
             </ul>`
         : markup`<p class="clean">No problems found on this page.</p>`
     }
-    ${lighthouseBlock(page.lighthouse, auditNotes)}
+    ${lighthouseBlock(page.lighthouse, auditNotes, both ? 'mobile' : '')}
+    ${lighthouseBlock(page.lighthouseDesktop, auditNotes, 'desktop')}
   </div>`
 }
 
@@ -307,7 +317,7 @@ export function methodSection(report) {
     <p class="lede">
       Each page is fetched like a search engine would and its HTML is checked for common search, accessibility and
       quality problems.
-      ${report.pages.some((p) => p.lighthouse) ? 'Pages were also run through Google Lighthouse, a speed and quality test. Its scores vary a little from run to run.' : ''}
+      ${report.pages.some((p) => p.lighthouse || p.lighthouseDesktop) ? 'Pages were also run through Google Lighthouse, a speed and quality test. Its scores vary a little from run to run.' : ''}
     </p>
     <p>
       The rules follow Google, web.dev and the W3C. Where they give no hard limit, the checks use soft warnings instead
