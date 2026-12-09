@@ -581,3 +581,29 @@ test('renderHtml: renders desktop Lighthouse alone and alongside mobile with lab
   assert.doesNotMatch(mobileOnly, /class="rings-heading"/)
   assert.match(mobileOnly, /<h4>Speed and quality test<\/h4>/)
 })
+
+test('renderHtml: cover average note appears once with both devices and notes differing page counts', () => {
+  const desktopLh = { ...lighthouse, formFactor: 'desktop' }
+  const sameCount = renderHtml(
+    wrap([
+      page('https://a.test/1', [], { lighthouse, lighthouseDesktop: desktopLh }),
+      page('https://a.test/2', [], { lighthouse, lighthouseDesktop: desktopLh })
+    ])
+  )
+  assert.equal(sameCount.match(/class="rings-note"/g).length, 1)
+  assert.match(sameCount, /<p class="rings-note">Average of 2 pages tested for speed and quality\.<\/p>/)
+  assert.ok(sameCount.indexOf('Desktop speed and quality scores') < sameCount.indexOf('class="rings-note"'))
+
+  const diffCount = renderHtml(
+    wrap([
+      page('https://a.test/1', [], { lighthouse, lighthouseDesktop: desktopLh }),
+      page('https://a.test/2', [], { lighthouse, lighthouseDesktop: desktopLh }),
+      page('https://a.test/3', [], { lighthouse, lighthouseDesktop: null })
+    ])
+  )
+  assert.equal(diffCount.match(/class="rings-note"/g).length, 1)
+  assert.match(
+    diffCount,
+    /<p class="rings-note">Average of 3 pages on mobile and 2 on desktop tested for speed and quality\.<\/p>/
+  )
+})

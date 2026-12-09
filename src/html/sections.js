@@ -51,19 +51,31 @@ function ring(id, score) {
 }
 
 function scoreRings(scores, heading = '') {
-  const note = scores.pages > 1 ? `Average of ${plural(scores.pages, 'page')} tested for speed and quality.` : ''
   const aria = heading ? `${heading} speed and quality scores` : 'Speed and quality scores'
   return markup`${heading ? markup`<p class="rings-heading">${heading}</p>` : ''}
     <ul class="rings" aria-label="${aria}">
       ${Object.entries(scores.scores).map(([id, score]) => ring(id, score))}
-    </ul>
-    ${note ? markup`<p class="rings-note">${note}</p>` : ''}`
+    </ul>`
+}
+
+function coverScoresNote(scores, desktopScores) {
+  if (scores && desktopScores && scores.pages !== desktopScores.pages) {
+    return `Average of ${plural(scores.pages, 'page')} on mobile and ${desktopScores.pages} on desktop tested for speed and quality.`
+  }
+  const pages = (scores ?? desktopScores).pages
+  return pages > 1 ? `Average of ${plural(pages, 'page')} tested for speed and quality.` : ''
 }
 
 function coverScores(scores, desktopScores) {
   if (!scores && !desktopScores) return ''
-  if (scores && desktopScores) return markup`${scoreRings(scores, 'Mobile')}${scoreRings(desktopScores, 'Desktop')}`
-  return scores ? scoreRings(scores) : scoreRings(desktopScores, 'Desktop')
+  const rings =
+    scores && desktopScores
+      ? markup`${scoreRings(scores, 'Mobile')}${scoreRings(desktopScores, 'Desktop')}`
+      : scores
+        ? scoreRings(scores)
+        : scoreRings(desktopScores, 'Desktop')
+  const note = coverScoresNote(scores, desktopScores)
+  return markup`${rings}${note ? markup`<p class="rings-note">${note}</p>` : ''}`
 }
 
 export function cover({ report, title, client, logo, timeZone, scores, desktopScores, verdict }) {
