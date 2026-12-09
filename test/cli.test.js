@@ -19,6 +19,7 @@ import { test } from 'node:test'
 import pkg from '../package.json' with { type: 'json' }
 import { run } from '../src/cli.js'
 import { buildDigest } from '../src/digest.js'
+import { issueId } from '../src/issue-id.js'
 import { writeReportFile } from '../src/output.js'
 import { SCHEMA_VERSION } from '../src/report.js'
 import { FIXTURE_HOST, mockFixtureFetch } from './helpers/fixture-fetch.js'
@@ -669,15 +670,19 @@ test('cli: --lighthouse-device both runs mobile then desktop, applies runs and s
 })
 
 test('cli: default --lighthouse run matches mobile-only shape with no lighthouseDesktop or desktopScreenshots', async (t) => {
+  const url = fixtureUrl('good.html')
   const slow = { ...detailedSummary, scores: { performance: 40 }, metrics: { lcp: 4500 } }
   const lighthouse = async (list) => list.map(() => ({ summary: slow }))
-  const { report } = await runJson(t, [fixtureUrl('good.html'), '--lighthouse'], { lighthouse })
+  const { report } = await runJson(t, [url, '--lighthouse'], { lighthouse })
   assert.equal(report.coverage.settings.lighthouseDevice, 'mobile')
   assert.equal('lighthouseDesktop' in report.pages[0], false)
   assert.equal('desktopScreenshots' in report.pages[0], false)
   const lcp = report.pages[0].issues.find((i) => i.type === 'lcp-slow')
+  assert.equal(lcp.id, issueId(url, 'lcp-slow', ''))
   assert.equal(lcp.message, 'Largest Contentful Paint is 4.5 s in the lab test (good is 2.5 s or less)')
   assert.equal(lcp.context, 'Largest Contentful Paint 4.5 s')
+  const score = report.pages[0].issues.find((i) => i.type === 'score-low-performance')
+  assert.equal(score.id, issueId(url, 'score-low-performance', ''))
 })
 
 test('cli: --lighthouse-runs reaches the runner, 1 without it, and must be a number from 1 to 9', async (t) => {

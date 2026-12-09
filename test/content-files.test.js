@@ -393,3 +393,20 @@ test('contentWriter: writes desktop screenshots, owns and cleans up earlier desk
   assert.equal(await readFile(join(dir, 'a.test_user.desktop-viewport.jpg'), 'utf8'), 'mine')
   assert.equal(await readFile(join(dir, 'a.test_x.desktop-viewport.jpg'), 'utf8'), 'vp-data')
 })
+
+test('contentWriter: a mobile-only rerun removes earlier desktop screenshots for the same page', async (t) => {
+  const dir = await tempDir(t)
+  await writeFile(join(dir, 'a.test_x.md'), markdown('https://a.test/x'))
+  await writeFile(join(dir, 'a.test_x.desktop-viewport.jpg'), 'old-dvp')
+  await writeFile(join(dir, 'a.test_x.desktop-full.webp'), 'old-dfull')
+
+  const { folder } = await prepared(dir)
+  const writer = contentWriter(dir, ['https://a.test/x'], folder)
+  await writer.write({ url: 'https://a.test/x', content: markdown('https://a.test/x') })
+  await writer.writeScreenshots('https://a.test/x', SHOTS, 'mobile')
+
+  const outcome = await writer.finish()
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(outcome.desktopScreenshots, new Map())
+  assert.deepEqual((await readdir(dir)).sort(), ['a.test_x.full.webp', 'a.test_x.md', 'a.test_x.viewport.jpg'])
+})
