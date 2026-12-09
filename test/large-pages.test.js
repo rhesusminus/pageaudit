@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { evidence } from '../src/checks/evidence.js'
 import { checkA11y } from '../src/checks/page/a11y.js'
 import { headingExcerpts } from '../src/checks/page/content.js'
@@ -13,8 +15,9 @@ import { parse } from '../src/parse.js'
 
 // Work over page-sized input stays linear. A check runs on a page of size n and of size 4n: a linear check takes about
 // 4 times as long, one that rescans the page for each element about 16 times. Comparing the two on one machine does not
-// depend on how fast that machine is. After one warm-up run the sizes take turns, so both see the same load from other
-// work, and the fastest run of each counts.
+// depend on how fast that machine is. After one warm-up run the sizes take turns, and each turn gives the ratio of the
+// two times. The median ratio counts: a turn where load from other work slowed only one of the pages is an outlier on
+// either side, and the median leaves it out.
 const RUNS = 5
 const MAX_RATIO = 8
 
@@ -31,18 +34,26 @@ const cpuMs = () => {
 const MIN_RUN_MS = 10
 const MAX_COPIES = 20
 
+// Garbage left by earlier work, such as parsing the pages, is collected before the clock starts. Otherwise the check
+// pays for it, and pays more on the larger page: under load from other processes the background threads of the garbage
+// collector fall behind and this thread does their work, which alone measured a linear check at over 8.
+setFlagsFromString('--expose-gc')
+const collectGarbage = runInNewContext('gc')
+
 // Each copy is a page of its own, so nothing a check keeps per page carries over to the next one. The pages are
 // prepared before the clock starts: parsed for a check, kept as text when parsing itself is measured.
 function timed(check, html, prepare, copies = 1) {
   const inputs = Array.from({ length: copies }, () => prepare(html))
+  collectGarbage()
   const start = cpuMs()
   for (const input of inputs) check(input)
   return (cpuMs() - start) / copies
 }
 
-// The fastest time of each of two pages, after one warm-up run of each. The pages take turns. The number of copies is
-// set from the first page, and both pages use it, so the larger one runs at least as long.
-function fastestTimes(check, first, second, prepare) {
+// The median ratio of the second page's time to the first's, after one warm-up run of each, with the times of the turn
+// that gave it. The number of copies is set from the first page, and both pages use it, so the larger one runs at least
+// as long.
+function medianRatio(check, first, second, prepare) {
   timed(check, first, prepare)
   timed(check, second, prepare)
   const once = timed(check, first, prepare)
@@ -52,15 +63,15 @@ function fastestTimes(check, first, second, prepare) {
     timed(check, first, prepare, copies),
     timed(check, second, prepare, copies)
   ])
-  return [Math.min(...runs.map(([time]) => time)), Math.min(...runs.map(([, time]) => time))]
+  const [small, large] = runs.toSorted(([a, b], [c, d]) => b / a - d / c)[Math.floor(RUNS / 2)]
+  return { ratio: large / small, small, large }
 }
 
 function assertLinear(check, n, page) {
-  const [small, large] = fastestTimes(check, page(n), page(4 * n), parse)
-  const ratio = large / small
+  const { ratio, small, large } = medianRatio(check, page(n), page(4 * n), parse)
   assert.ok(
     ratio < MAX_RATIO,
-    `4 times the page took ${ratio.toFixed(1)} times as long (${small.toFixed(1)} ms, ${large.toFixed(1)} ms)`
+    `The page of size ${4 * n} took ${ratio.toFixed(1)} times as long as the page of size ${n} (${small.toFixed(1)} ms, ${large.toFixed(1)} ms)`
   )
 }
 
@@ -73,8 +84,7 @@ const MAX_DEPTH_RATIO = 4
 function assertDepthFree(n) {
   const flatPage = '<div>x</div>'.repeat(n)
   const deepPage = `${'<div>'.repeat(n)}x${'</div>'.repeat(n)}`
-  const [flat, deep] = fastestTimes(parse, flatPage, deepPage, (html) => html)
-  const ratio = deep / flat
+  const { ratio, small: flat, large: deep } = medianRatio(parse, flatPage, deepPage, (html) => html)
   assert.ok(
     ratio < MAX_DEPTH_RATIO,
     `${n} nested elements took ${ratio.toFixed(1)} times as long as ${n} flat ones (${flat.toFixed(1)} ms, ${deep.toFixed(1)} ms)`
@@ -105,8 +115,7 @@ test('large pages: nested unnamed role=button elements do not each rescan the le
   // An id keeps each selector short so only the button check's subtree walks are measured.
   const shallow = `<main><div id="b0" role="button">${leaves}</div>${repeat(depth - 1, (i) => `<div id="b${i + 1}" role="button"></div>`)}</main>`
   const deep = `<main>${repeat(depth, (i) => `<div id="b${i}" role="button">`)}${leaves}${'</div>'.repeat(depth)}</main>`
-  const [flatTime, deepTime] = fastestTimes(checkA11y, shallow, deep, parse)
-  const ratio = deepTime / flatTime
+  const { ratio, small: flatTime, large: deepTime } = medianRatio(checkA11y, shallow, deep, parse)
   assert.ok(
     ratio < MAX_DEPTH_RATIO,
     `${depth} nested role=button elements took ${ratio.toFixed(1)} times as long as shallow ones (${flatTime.toFixed(1)} ms, ${deepTime.toFixed(1)} ms)`
@@ -119,8 +128,7 @@ test('large pages: nested role=button elements with images do not each rescan th
   const image = '<img src="/a.png" alt="" width="1" height="1">'
   const shallow = `<main><div role="button">${image}${leaves}</div>${repeat(depth - 1, () => `<div role="button">${image}</div>`)}</main>`
   const deep = `<main>${repeat(depth, () => `<div role="button">${image}`)}${leaves}${'</div>'.repeat(depth)}</main>`
-  const [flatTime, deepTime] = fastestTimes(checkImages, shallow, deep, parse)
-  const ratio = deepTime / flatTime
+  const { ratio, small: flatTime, large: deepTime } = medianRatio(checkImages, shallow, deep, parse)
   assert.ok(
     ratio < MAX_DEPTH_RATIO,
     `${depth} nested role=button elements with images took ${ratio.toFixed(1)} times as long as shallow ones (${flatTime.toFixed(1)} ms, ${deepTime.toFixed(1)} ms)`
