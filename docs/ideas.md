@@ -38,7 +38,7 @@ pageaudit is mostly used on small sites (tens of pages). That makes some ideas w
 
 ## Done
 
-- Desktop Lighthouse: `--lighthouse-device mobile|desktop|both`.
+- Desktop Lighthouse: `--lighthouse-device mobile|desktop|both` (#126).
 - Lighthouse screenshots in `--content`, `button-no-name`, `preview-image-not-absolute` and `missing-favicon` (#124).
 - AI search readiness: AI crawler access in robots.txt, snippet controls, JSON-LD, date and author facts (#67-#70).
 - `--content` page text (#57) and `--digest` (#55).
