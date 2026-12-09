@@ -125,8 +125,7 @@ const returnedHtml = (page) => page.facts !== null || checksFailed(page)
 
 // Runs one Lighthouse device ('mobile' or 'desktop') over the distinct final URLs and attaches the outcome to every
 // target page.
-async function runLighthouseDevice(targets, urls, { progress, runner, runs, device, label, picked, writer }) {
-  const isPicked = (page) => picked.has(page.url)
+async function runLighthouseDevice(targets, urls, { progress, runner, runs, device, label, isDetailed, writer }) {
   const onScreenshots = writer
     ? async (finalUrl, shots) => {
         for (const page of targets) {
@@ -146,8 +145,7 @@ async function runLighthouseDevice(targets, urls, { progress, runner, runs, devi
   const key = device === 'desktop' ? 'lighthouseDesktop' : 'lighthouse'
   for (const page of targets) {
     const result = results[urls.indexOf(page.finalUrl)]
-    const detailed = picked.size === 0 || isPicked(page)
-    page[key] = result.summary && !detailed ? shortSummary(result.summary) : (result.summary ?? null)
+    page[key] = result.summary && !isDetailed(page) ? shortSummary(result.summary) : (result.summary ?? null)
     if (result.error) page.issues.push(lighthouseFailed(page.url, result.error, device))
     if (result.summary) page.issues.push(...lighthouseIssues(page.url, result.summary, device))
   }
@@ -176,9 +174,10 @@ async function addLighthouse(pages, progress, runner, { all, chosen, runs, devic
   if (!urls.length) return
   // Unset until here, so the warnings above can tell whether they were given. The bar counts the runs too.
   runs ??= 1
+  const isDetailed = (page) => picked.size === 0 || isPicked(page)
   for (const d of devices) {
     const label = devices.length > 1 ? d : ''
-    await runLighthouseDevice(targets, urls, { progress, runner, runs, device: d, label, picked, writer })
+    await runLighthouseDevice(targets, urls, { progress, runner, runs, device: d, label, isDetailed, writer })
   }
 }
 

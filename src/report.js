@@ -75,7 +75,7 @@ export const SCHEMA_VERSION = 1
 
 // The JSON report, which doubles as the data handed to Claude. `facts` is null for
 // pages that returned no HTML. `contentFiles` holds the --content file of each page by URL, relative to the report,
-// and `screenshotFiles` its Lighthouse screenshots ({ viewport, fullPage }).
+// and `screenshotFiles` / `desktopScreenshotFiles` its mobile and desktop Lighthouse screenshots ({ viewport, fullPage }).
 // `origins` says how the robots.txt of each audited origin treats AI crawlers. The server's report of one page has no
 // `coverage`, and no `origins` when it was stored before the server ran the site checks.
 /**

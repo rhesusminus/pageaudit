@@ -237,7 +237,7 @@ function finishMessage(dir, { trouble, files, screenshots, desktopScreenshots, u
   return [trouble ?? `Page content written to ${dir} (${counts})`, ...kept, ...unconvertedLines(unconverted)].join('\n')
 }
 
-async function stageShots(base, shots, stageFile, device = 'mobile') {
+async function stageShots(base, shots, stageFile, device) {
   const written = { viewport: null, fullPage: null }
   for (const [slot, suffix] of SCREENSHOT_SLOTS[device]) {
     const shot = shots[slot]

@@ -26,7 +26,8 @@ const ABOUT =
   'lists. summary counts issues, summary.health pages by their worst issue. Lighthouse counts are the one ' +
   'exception to complete counts: the report keeps only the worst failing audits of each page, so ' +
   'lighthouseAudits counts the pages among those, and pages[].omittedAudits says how many more a page had. ' +
-  'pages[].lighthouseWarnings counts the warnings of a run, such as an audit that crashed. Page checks run on ' +
+  'pages[].lighthouseWarnings counts the warnings of a run, such as an audit that crashed; the same fields appear ' +
+  'under pages[].desktop for the desktop run. Page checks run on ' +
   'every page that answered 200 with HTML. A page they could not inspect, or inspected only in part, has an ' +
   'issue saying so (http-status, not-html, fetch-failed, ' +
   'check-failed, html-too-large). Elsewhere, an issue type that is missing means the checks found nothing. ' +
