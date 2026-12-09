@@ -88,7 +88,7 @@ node bin/pageaudit.js --sitemap https://example.com/sitemap.xml --limit 20 --lig
   --html report.html --title "Website audit" --client "Acme Oy" --logo logo.svg
 ```
 
-The report opens with a cover, a one-sentence verdict and average scores whenever Lighthouse ran, followed by a ranked **What to fix** list in plain language (what is wrong, why it matters and how to fix it), a per-page breakdown and a note on methodology. Evidence such as the offending element and its markup sits in collapsed sections. Severity is conveyed with both text and shape—never color alone—and all text from audited sites is escaped.
+The report opens with a cover, a one-sentence verdict and average scores whenever Lighthouse ran, followed by a ranked **What to fix** list in plain language (what is wrong, why it matters and how to fix it), a per-page breakdown and a note on methodology. Evidence such as the offending element and its markup sits in collapsed sections. Severity is conveyed with both text and shape - never color alone - and all text from audited sites is escaped.
 
 ### Using the output with Claude
 
