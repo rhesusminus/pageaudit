@@ -13,6 +13,7 @@ export const OPTIONS = {
   lighthouse: { type: 'boolean' },
   'lighthouse-page': { type: 'string', multiple: true },
   'lighthouse-runs': { type: 'string' },
+  'lighthouse-device': { type: 'string' },
   'check-links': { type: 'boolean' },
   out: { type: 'string' },
   digest: { type: 'string' },
@@ -27,6 +28,7 @@ export const OPTIONS = {
 }
 
 const MAX_LIGHTHOUSE_RUNS = 9
+const LIGHTHOUSE_DEVICES = new Set(['mobile', 'desktop', 'both'])
 
 export const USAGE = `Usage: pageaudit [url...] [--urls-file <path>] [--sitemap <url>] [options]
 Run "pageaudit --help" for all options.`
@@ -50,6 +52,8 @@ Options:
                        get a short summary.
   --lighthouse-runs <n>
                        run Lighthouse n times per page (1 to ${MAX_LIGHTHOUSE_RUNS}, default 1) and keep the median run, since single runs vary
+  --lighthouse-device <device>
+                       emulate "mobile" (default), "desktop" or "both" when Lighthouse runs
   --check-links        also check where the internal links of the audited pages lead: broken links, redirects,
                        addresses whose canonical is another page, and with a whole --sitemap audited, pages no
                        other page links to
@@ -57,9 +61,9 @@ Options:
   --out <path>         also write the JSON report to a file, for example to hand to Claude
   --digest <path>      also write a short form of the JSON report, for Claude to read first on a large audit
   --content <dir>      also write the main content of each page as Markdown, one file per page, for Claude to
-                       judge what the pages say. Pages Lighthouse runs on also get a phone-sized viewport
-                       screenshot (JPEG) and a full-page screenshot (WebP, low quality, at most 16383 px tall),
-                       mobile only today
+                       judge what the pages say. Pages Lighthouse runs on also get a mobile viewport screenshot
+                       (JPEG) and full-page screenshot (WebP, low quality, at most 16383 px tall), and desktop
+                       screenshots too when Lighthouse runs on desktop
   --html <path>        also write a report for customers as one self-contained HTML file
   --title <text>       report title in the HTML report (default "${DEFAULT_TITLE}")
   --client <name>      client name shown in the HTML report
@@ -94,6 +98,10 @@ export function parseOptions(argv) {
   if (failOn !== 'error' && failOn !== 'warning') {
     throw new Error(`--fail-on must be "error" or "warning", got "${failOn}"`)
   }
+  const lighthouseDevice = values['lighthouse-device']
+  if (lighthouseDevice !== undefined && !LIGHTHOUSE_DEVICES.has(lighthouseDevice)) {
+    throw new Error(`--lighthouse-device must be "mobile", "desktop" or "both", got "${lighthouseDevice}"`)
+  }
   if (!values.html && (values.title || values.client || values.logo)) {
     throw new Error('--title, --client and --logo only apply together with --html')
   }
@@ -109,6 +117,7 @@ export function parseOptions(argv) {
     lighthouse: values.lighthouse,
     lighthousePages: values['lighthouse-page'] ?? [],
     lighthouseRuns: integer('lighthouse-runs', values['lighthouse-runs'], 1, MAX_LIGHTHOUSE_RUNS),
+    lighthouseDevice,
     checkLinks: values['check-links'],
     out: values.out,
     digest: values.digest,

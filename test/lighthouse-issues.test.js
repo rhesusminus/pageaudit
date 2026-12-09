@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ADVICE } from '../src/advice.js'
-import { lighthouseIssues } from '../src/lighthouse-issues.js'
+import { issueId } from '../src/issue-id.js'
+import { lighthouseFailed } from '../src/lighthouse.js'
+import { lighthouseIssueId, lighthouseIssues } from '../src/lighthouse-issues.js'
 
 const summary = (metrics = {}, scores = {}, extra = {}) => ({
   scores: { performance: 100, accessibility: 100, 'best-practices': 100, seo: 100, ...scores },
@@ -103,4 +105,30 @@ test('lighthouseIssues: the shown value never looks compliant when the rule says
   const [warning] = lighthouseIssues(URL_, summary({ lcp: 4049 }))
   assert.equal(warning.severity, 'warning')
   assert.match(warning.message, /is 4\.05 s/)
+})
+
+test('lighthouseIssues: desktop issues use distinct ids, desktop wording and prefixed context', () => {
+  const element = { selector: 'div.hero > img', snippet: '<img class="hero">' }
+  const data = summary({ lcp: 4500 }, { performance: 40 }, { lcpElement: element })
+  const mobile = lighthouseIssues(URL_, data)
+  const explicitMobile = lighthouseIssues(URL_, data, 'mobile')
+  assert.deepEqual(explicitMobile, mobile)
+  const desktop = lighthouseIssues(URL_, data, 'desktop')
+  assert.equal(desktop.length, mobile.length)
+  for (let i = 0; i < mobile.length; i++) assert.notEqual(desktop[i].id, mobile[i].id)
+  const [lcp, score] = desktop
+  assert.equal(lcp.message, 'Largest Contentful Paint is 4.5 s in the desktop lab test (good is 2.5 s or less)')
+  assert.equal(lcp.context, 'desktop: div.hero > img')
+  assert.equal(lcp.selector, 'div.hero > img')
+  assert.equal(score.message, 'The desktop Lighthouse performance score is 40 out of 100 (90 and up is good)')
+  assert.equal(score.context, 'desktop: performance 40')
+})
+
+test('lighthouseIssueId: mobile ids have no device part, and every desktop issue uses the same desktop part', () => {
+  assert.equal(lighthouseIssueId(URL_, 'lcp-slow'), issueId(URL_, 'lcp-slow', ''))
+  assert.equal(lighthouseIssueId(URL_, 'lcp-slow', 'mobile'), issueId(URL_, 'lcp-slow', ''))
+  assert.equal(lighthouseIssueId(URL_, 'lcp-slow', 'desktop'), issueId(URL_, 'lcp-slow', 'desktop'))
+  const [lcp] = lighthouseIssues(URL_, summary({ lcp: 5000 }), 'desktop')
+  assert.equal(lcp.id, lighthouseIssueId(URL_, 'lcp-slow', 'desktop'))
+  assert.equal(lighthouseFailed(URL_, 'boom', 'desktop').id, lighthouseIssueId(URL_, 'lighthouse-failed', 'desktop'))
 })

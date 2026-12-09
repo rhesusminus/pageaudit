@@ -123,43 +123,62 @@ async function auditUrls(urls, options, { progress, pace }, writer) {
 // Lighthouse loads the page in Chrome, so it also runs on a page whose HTML the static checks could not process.
 const returnedHtml = (page) => page.facts !== null || checksFailed(page)
 
-// Runs Lighthouse once per distinct final URL (several inputs can redirect to the same
+// Runs one Lighthouse device ('mobile' or 'desktop') over the distinct final URLs and attaches the outcome to every
+// target page.
+async function runLighthouseDevice(targets, urls, { progress, runner, runs, device, label, isDetailed, writer }) {
+  const onScreenshots = writer
+    ? async (finalUrl, shots) => {
+        for (const page of targets) {
+          if (page.finalUrl === finalUrl) await writer.writeScreenshots(page.url, shots, device)
+        }
+      }
+    : undefined
+  const { onProgress, onStatus, stop } = progress.lighthouse(urls.length, runs, label)
+  const results = await runner(urls, {
+    device,
+    runs,
+    onProgress,
+    onStatus,
+    ...(onScreenshots ? { onScreenshots } : {})
+  })
+  stop()
+  const key = device === 'desktop' ? 'lighthouseDesktop' : 'lighthouse'
+  for (const page of targets) {
+    const result = results[urls.indexOf(page.finalUrl)]
+    page[key] = result.summary && !isDetailed(page) ? shortSummary(result.summary) : (result.summary ?? null)
+    if (result.error) page.issues.push(lighthouseFailed(page.url, result.error, device))
+    if (result.summary) page.issues.push(...lighthouseIssues(page.url, result.summary, device))
+  }
+}
+
+// Runs Lighthouse once per distinct final URL per device (several inputs can redirect to the same
 // page) and attaches the outcome to every page that ended up there. `all` is --lighthouse and `chosen` the pages
 // picked with --lighthouse-page or a marker, by the URL as given. Picked pages get the full detail, also when
 // another page lands on the same final URL. Without any picked page every page does, and with some the others only
 // get the short summary. With a content `writer`, each page's screenshots are staged right after its run.
-async function addLighthouse(pages, progress, runner, { all, chosen, runs, writer }) {
+async function addLighthouse(pages, progress, runner, { all, chosen, runs, device, writer }) {
   if (!all && chosen.length === 0) {
     if (runs) console.error('--lighthouse-runs has no effect without --lighthouse or a page picked for Lighthouse.')
+    if (device) console.error('--lighthouse-device has no effect without --lighthouse or a page picked for Lighthouse.')
     return
   }
+  const devices = device === 'both' ? ['mobile', 'desktop'] : [device ?? 'mobile']
   const picked = new Set(chosen)
   const isPicked = (page) => picked.has(page.url)
   // A page the user picked but that gave no HTML gets told why, instead of silently losing the run.
   for (const page of pages.filter((p) => !returnedHtml(p) && isPicked(p))) {
-    page.issues.push(lighthouseFailed(page.url, 'the page did not return HTML'))
+    for (const d of devices) page.issues.push(lighthouseFailed(page.url, 'the page did not return HTML', d))
   }
   const targets = pages.filter((page) => returnedHtml(page) && (all || isPicked(page)))
   const urls = [...new Set(targets.map((page) => page.finalUrl))]
   if (!urls.length) return
-  // Unset until here, so the warning above can tell whether it was given. The bar counts the runs too.
+  // Unset until here, so the warnings above can tell whether they were given. The bar counts the runs too.
   runs ??= 1
-  const onScreenshots = writer
-    ? async (finalUrl, shots) => {
-        for (const page of targets) {
-          if (page.finalUrl === finalUrl) await writer.writeScreenshots(page.url, shots)
-        }
-      }
-    : undefined
-  const { onProgress, onStatus, stop } = progress.lighthouse(urls.length, runs)
-  const results = await runner(urls, { runs, onProgress, onStatus, ...(onScreenshots ? { onScreenshots } : {}) })
-  stop()
-  for (const page of targets) {
-    const result = results[urls.indexOf(page.finalUrl)]
-    const detailed = picked.size === 0 || isPicked(page)
-    page.lighthouse = result.summary && !detailed ? shortSummary(result.summary) : (result.summary ?? null)
-    if (result.error) page.issues.push(lighthouseFailed(page.url, result.error))
-    if (result.summary) page.issues.push(...lighthouseIssues(page.url, result.summary))
+  const isDetailed = (page) => picked.size === 0 || isPicked(page)
+  for (const d of devices) {
+    // Labelled like the reports: desktop always, mobile only next to desktop.
+    const label = devices.length > 1 || d === 'desktop' ? d : ''
+    await runLighthouseDevice(targets, urls, { progress, runner, runs, device: d, label, isDetailed, writer })
   }
 }
 
@@ -203,9 +222,9 @@ const relativeTo = (file, path) => relative(file ? dirname(resolve(file)) : proc
 const contentPathsFrom = (file, content) =>
   new Map([...(content?.files ?? [])].map(([url, path]) => [url, relativeTo(file, path)]))
 
-const screenshotPathsFrom = (file, content) =>
+const relativeScreenshots = (file, shots) =>
   new Map(
-    [...(content?.screenshots ?? [])].map(([url, { viewport, fullPage }]) => [
+    [...(shots ?? [])].map(([url, { viewport, fullPage }]) => [
       url,
       {
         viewport: viewport ? relativeTo(file, viewport) : null,
@@ -213,6 +232,11 @@ const screenshotPathsFrom = (file, content) =>
       }
     ])
   )
+
+const screenshotPathsFrom = (file, content) => ({
+  screenshotFiles: relativeScreenshots(file, content?.screenshots),
+  desktopScreenshotFiles: relativeScreenshots(file, content?.desktopScreenshots)
+})
 
 // Writes the --out, --digest and --html files and says where each one went, and where the --content files went, on
 // stderr so the JSON on stdout stays clean. Returns false after printing why when one failed.
@@ -223,7 +247,7 @@ async function writeFiles(options, report, { logo, content }) {
     const digest = buildDigest(report, {
       reportPath: reportPathFrom(options.digest, options.out),
       contentFiles: contentPathsFrom(options.digest, content),
-      screenshotFiles: screenshotPathsFrom(options.digest, content)
+      ...screenshotPathsFrom(options.digest, content)
     })
     files.push(['Digest', options.digest, `${JSON.stringify(digest, null, 2)}\n`])
   }
@@ -307,6 +331,7 @@ async function checkAudited(pages, inputs, options, { lighthouse, writer, ...ses
     all: options.lighthouse,
     chosen: inputs.marked,
     runs: options.lighthouseRuns,
+    device: options.lighthouseDevice,
     writer
   })
   return checkAllPages(pages, inputs, options, session)
@@ -315,8 +340,8 @@ async function checkAudited(pages, inputs, options, { lighthouse, writer, ...ses
 // The report of the audit: the pages, the cross-page issues and `links`, the outcome of the link checks, with what
 // the audit covered and the --content files named relative to the --out file.
 function auditReport(pages, { site, links, origins }, { inputs, options, content }) {
-  // A page Lighthouse was tried on has a lighthouse block, null when the run failed.
-  const lighthouseRan = pages.some((page) => page.lighthouse !== undefined)
+  // A page Lighthouse was tried on has a lighthouse or lighthouseDesktop block, null when the run failed.
+  const lighthouseRan = pages.some((page) => page.lighthouse !== undefined || page.lighthouseDesktop !== undefined)
   return buildReport({
     pages,
     site,
@@ -324,7 +349,7 @@ function auditReport(pages, { site, links, origins }, { inputs, options, content
     skipped: inputs.skipped,
     coverage: buildCoverage(options, inputs, { links, lighthouseRan }),
     contentFiles: contentPathsFrom(options.out, content),
-    screenshotFiles: screenshotPathsFrom(options.out, content)
+    ...screenshotPathsFrom(options.out, content)
   })
 }
 

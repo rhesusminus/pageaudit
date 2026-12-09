@@ -212,7 +212,8 @@ function runsText(runs, scoreSpread) {
 // that crashed.
 export function formatLighthouse(
   { scores, runs, scoreSpread, metrics, lcpElement, audits, omittedAudits = 0, warnings = [] },
-  columns
+  columns,
+  label = ''
 ) {
   const scoreLine = Object.entries(scores)
     .map(([id, score]) => `${id} ${score === null ? chalk.dim('n/a') : scoreColor(score)(String(score))}`)
@@ -230,8 +231,9 @@ export function formatLighthouse(
   const left = Math.max(audits.length - MAX_AUDITS, 0) + omittedAudits
   const more = left > 0 ? chalk.dim(`  ...and ${left} more`) : ''
   const runsLine = runsText(runs, scoreSpread)
+  const heading = label ? `Lighthouse (${label})` : 'Lighthouse'
   return [
-    `  Lighthouse: ${scoreLine}`,
+    `  ${heading}: ${scoreLine}`,
     runsLine && chalk.dim(indented(runsLine, columns)),
     chalk.dim(`  ${metricText(metrics)}`),
     lcpElement && chalk.dim(indented(`Largest element on screen: ${lcpElement.selector}`, columns)),
@@ -267,12 +269,15 @@ export function formatNotChecked(coverage, columns) {
 export function formatReport(report, columns) {
   const out = [formatPagesTable(report.pages, columns)]
   const sorted = worstFirst(report.pages)
-  for (const page of sorted.filter((p) => p.issues.length || p.lighthouse)) {
+  const hasLighthouse = (page) => Boolean(page.lighthouse || page.lighthouseDesktop)
+  for (const page of sorted.filter((p) => p.issues.length || hasLighthouse(p))) {
     out.push(`\n${chalk.bold(page.url)}`)
     if (page.issues.length) out.push(formatIssueTable(page.issues, columns))
-    if (page.lighthouse) out.push(formatLighthouse(page.lighthouse, columns))
+    const both = Boolean(page.lighthouse && page.lighthouseDesktop)
+    if (page.lighthouse) out.push(formatLighthouse(page.lighthouse, columns, both ? 'mobile' : ''))
+    if (page.lighthouseDesktop) out.push(formatLighthouse(page.lighthouseDesktop, columns, 'desktop'))
   }
-  const clean = sorted.filter((p) => !p.issues.length && !p.lighthouse).length
+  const clean = sorted.filter((p) => !p.issues.length && !hasLighthouse(p)).length
   if (clean) out.push(chalk.green(`\n${plural(clean, 'page')} clean`))
   out.push(
     chalk.bold('\nSite'),

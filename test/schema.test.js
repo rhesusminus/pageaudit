@@ -74,10 +74,10 @@ const METRIC_AUDITS = {
   })
 }
 
-function lhr(performance) {
+function lhr(performance, formFactor = 'mobile') {
   return {
     lighthouseVersion: '13.5.0',
-    configSettings: { formFactor: 'mobile' },
+    configSettings: { formFactor },
     categories: {
       performance: { score: performance, auditRefs: [{ id: 'unused-css' }, ...FAILING.map((id) => ({ id }))] },
       accessibility: { score: null, auditRefs: [] },
@@ -102,10 +102,10 @@ function lhr(performance) {
 // A runner for run(): Lighthouse itself is real, Chrome and the Lighthouse call are fakes.
 function lighthouseRunner(behave) {
   let n = 0
-  const lighthouse = async () => {
+  const lighthouse = async (_url, _flags, config) => {
     const outcome = behave(n++)
     if (outcome === 'fail') throw new Error('Chrome crashed')
-    return { lhr: lhr(outcome) }
+    return { lhr: lhr(outcome, config?.settings?.formFactor ?? 'mobile') }
   }
   const launch = async () => ({ port: 1, kill: async () => {} })
   return (urls, options) => runLighthouse(urls, { ...options, launch, lighthouse })
@@ -216,6 +216,31 @@ test('schema: the digest of a report with every kind of page, issue and Lighthou
   assert.ok(digest.pages.some((p) => p.content))
   assert.ok(digest.pages.some((p) => p.screenshots?.viewport && p.screenshots?.fullPage))
   assert.ok(digest.skipped.length > 0)
+})
+
+test('schema: a --lighthouse-device both report and its digest match both schemas', async (t) => {
+  const report = await fullReport(t, ['--lighthouse-device', 'both', '--content', await contentDir(t)])
+  assert.deepEqual(check(report), [])
+  assert.equal(report.coverage.settings.lighthouseDevice, 'both')
+  assert.ok(report.pages.some((p) => p.lighthouse?.formFactor === 'mobile'))
+  assert.ok(report.pages.some((p) => p.lighthouseDesktop?.formFactor === 'desktop'))
+  assert.ok(report.pages.some((p) => p.desktopScreenshots?.viewport && p.desktopScreenshots?.fullPage))
+  const contentFiles = new Map(report.pages.filter((p) => p.content).map((p) => [p.url, p.content]))
+  const screenshotFiles = new Map(report.pages.filter((p) => p.screenshots).map((p) => [p.url, p.screenshots]))
+  const desktopScreenshotFiles = new Map(
+    report.pages.filter((p) => p.desktopScreenshots).map((p) => [p.url, p.desktopScreenshots])
+  )
+  const digest = buildDigest(report, {
+    reportPath: 'report.json',
+    contentFiles,
+    screenshotFiles,
+    desktopScreenshotFiles
+  })
+  assert.deepEqual(checkDigest(digest), [])
+  assert.ok(digest.scores && digest.desktopScores)
+  assert.ok(digest.lighthouseAudits.length > 0 && digest.desktopLighthouseAudits.length > 0)
+  assert.ok(digest.pages.some((p) => p.desktop?.scores))
+  assert.ok(digest.pages.some((p) => p.desktopScreenshots?.viewport && p.desktopScreenshots?.fullPage))
 })
 
 test('schema: a digest that cut its lists matches it', () => {

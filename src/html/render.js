@@ -17,6 +17,7 @@ export function renderHtml(report, { title = DEFAULT_TITLE, client = null, logo 
   const pages = pagesWithSiteIssues(report)
   const health = pageHealth(pages)
   const scores = averageScores(report.pages)
+  const desktopScores = averageScores(report.pages, 'lighthouseDesktop')
   const groups = groupIssues(report)
   const totalUrls = report.coverage?.urls.found ?? report.pages.length
   const heading = client ? `${title} - ${client}` : title
@@ -32,7 +33,7 @@ export function renderHtml(report, { title = DEFAULT_TITLE, client = null, logo 
         </style>
       </head>
       <body>
-        ${cover({ report, title, client, logo, timeZone, scores, verdict: verdict(report.summary, health, siteWideIssues(report)) })}
+        ${cover({ report, title, client, logo, timeZone, scores, desktopScores, verdict: verdict(report.summary, health, siteWideIssues(report)) })}
         <main class="wrap">
           ${healthSection(health, report.summary, { skipped: report.skipped, totalUrls })} ${fixesSection(groups)} ${pagesSection(pages, report.lighthouseAudits)}
           ${methodSection(report)}

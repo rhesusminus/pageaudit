@@ -47,14 +47,12 @@
       }
     },
     "scores": {
-      "description": "Mean Lighthouse score by category over the pages it ran for. Only present when it ran.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["pages", "scores"],
-      "properties": {
-        "pages": { "type": "integer", "minimum": 1 },
-        "scores": { "type": "object", "additionalProperties": { "$ref": "report.schema.json#/$defs/score" } }
-      }
+      "$ref": "#/$defs/averageScores",
+      "description": "Mean mobile Lighthouse score by category over the pages it ran for. Only present when it ran."
+    },
+    "desktopScores": {
+      "$ref": "#/$defs/averageScores",
+      "description": "Mean desktop Lighthouse score by category over the pages it ran for. Only present when desktop Lighthouse ran. Added within digestVersion 1."
     },
     "skipped": {
       "description": "The first inputs that were not audited.",
@@ -69,7 +67,12 @@
       "items": { "$ref": "#/$defs/finding" }
     },
     "lighthouseAudits": {
-      "description": "Failing Lighthouse audits by id, on most pages first. Only present when one failed.",
+      "description": "Failing mobile Lighthouse audits by id, on most pages first. Only present when one failed.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/lighthouseAudit" }
+    },
+    "desktopLighthouseAudits": {
+      "description": "Failing desktop Lighthouse audits by id, on most pages first. Only present when desktop Lighthouse ran and one failed. Added within digestVersion 1.",
       "type": "array",
       "items": { "$ref": "#/$defs/lighthouseAudit" }
     },
@@ -80,6 +83,15 @@
     }
   },
   "$defs": {
+    "averageScores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pages", "scores"],
+      "properties": {
+        "pages": { "type": "integer", "minimum": 1 },
+        "scores": { "type": "object", "additionalProperties": { "$ref": "report.schema.json#/$defs/score" } }
+      }
+    },
     "urls": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "type": "string" } },
     "finding": {
       "type": "object",
@@ -166,13 +178,36 @@
           "minimum": 1,
           "description": "Warnings of the Lighthouse run, listed in the report."
         },
+        "desktop": {
+          "description": "Desktop Lighthouse scores, omitted audits and warnings for this page. Only present when desktop Lighthouse ran. Added within digestVersion 1.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scores"],
+          "properties": {
+            "scores": { "type": "object", "additionalProperties": { "$ref": "report.schema.json#/$defs/score" } },
+            "omittedAudits": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Failing desktop Lighthouse audits the report left out for this page."
+            },
+            "lighthouseWarnings": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Warnings of the desktop Lighthouse run, listed in the report."
+            }
+          }
+        },
         "content": {
           "type": "string",
           "description": "Only with --content: the Markdown file with the page's main content, relative to the digest."
         },
         "screenshots": {
           "$ref": "report.schema.json#/$defs/screenshots",
-          "description": "Only with --content and Lighthouse: paths to the mobile viewport and full-page screenshots, relative to the digest. Added within schemaVersion 1."
+          "description": "Only with --content and mobile Lighthouse: paths to the mobile viewport and full-page screenshots, relative to the digest. Added within schemaVersion 1."
+        },
+        "desktopScreenshots": {
+          "$ref": "report.schema.json#/$defs/screenshots",
+          "description": "Only with --content and desktop Lighthouse: paths to the desktop viewport and full-page screenshots, relative to the digest. Added within digestVersion 1."
         }
       }
     }

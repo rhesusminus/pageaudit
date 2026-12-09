@@ -24,11 +24,12 @@ export function progressBar(fraction) {
 // starts, which is approximate. The line is cut to the terminal width, since a spinner line that wraps leaves its first
 // half behind on every redraw, and the bar comes first so it is cut last. ora puts the spinner and a space in front.
 // Kept short enough that page 12/40 on run 2/3 shows its longest phase whole in an 80-column terminal.
-export function lighthouseProgress({ done, phase, run }, total, runs, columns) {
+export function lighthouseProgress({ done, phase, run }, total, runs, columns, label = '') {
   const runsDone = done * runs + (phase ? run - 1 + phase.progress : 0)
   const runText = runs > 1 ? `, run ${run}/${runs}` : ''
   const status = phase ? `page ${done + 1}/${total}${runText}: ${phase.text}` : `${done}/${total} pages...`
-  const text = `Lighthouse ${progressBar(runsDone / (total * runs))} ${status}`
+  const heading = label ? `Lighthouse (${label})` : 'Lighthouse'
+  const text = `${heading} ${progressBar(runsDone / (total * runs))} ${status}`
   return columns > 0 ? limit(text, columns - 2) : text
 }
 
@@ -57,9 +58,9 @@ export function createProgress({ enabled, stream, spinner = ora }) {
   }
   // The Lighthouse spinner, with the callbacks runLighthouse reports to. A finished page resets the phase. The
   // terminal width is read on every update, so a resized terminal still gets a line that fits.
-  const lighthouse = (total, runs) => {
+  const lighthouse = (total, runs, label = '') => {
     const state = { done: 0, phase: null, run: 1 }
-    const text = () => lighthouseProgress(state, total, runs, stream.columns)
+    const text = () => lighthouseProgress(state, total, runs, stream.columns, label)
     const handle = start(text())
     const show = (change) => {
       Object.assign(state, change)

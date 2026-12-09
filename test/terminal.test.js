@@ -470,3 +470,25 @@ test('formatLighthouse: a long warning is wrapped and indented at 80 columns', (
     assert.match(line, /^ {2}\S/)
   }
 })
+
+test('formatReport: labels desktop Lighthouse, and labels both mobile and desktop when both ran', () => {
+  const mobile = lhBlock([], { scores: { performance: 70, seo: 90 } })
+  const desktop = lhBlock([], { scores: { performance: 98, seo: 100 } })
+  const desktopOnly = {
+    url: 'https://a.test/d',
+    finalUrl: 'https://a.test/d',
+    status: 200,
+    redirects: [],
+    issues: [],
+    lighthouseDesktop: desktop
+  }
+  const desktopText = stripVTControlCharacters(formatReport(buildReport({ pages: [desktopOnly], site: [] }), 100))
+  assert.match(desktopText, /^ {2}Lighthouse \(desktop\): performance 98 {2}seo 100$/m)
+  assert.doesNotMatch(desktopText, /page clean/)
+
+  const bothPage = { ...desktopOnly, url: 'https://a.test/b', finalUrl: 'https://a.test/b', lighthouse: mobile }
+  const bothText = stripVTControlCharacters(formatReport(buildReport({ pages: [bothPage], site: [] }), 100))
+  assert.match(bothText, /^ {2}Lighthouse \(mobile\): performance 70 {2}seo 90$/m)
+  assert.match(bothText, /^ {2}Lighthouse \(desktop\): performance 98 {2}seo 100$/m)
+  assert.ok(bothText.indexOf('Lighthouse (mobile):') < bothText.indexOf('Lighthouse (desktop):'))
+})

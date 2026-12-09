@@ -26,7 +26,8 @@ const ABOUT =
   'lists. summary counts issues, summary.health pages by their worst issue. Lighthouse counts are the one ' +
   'exception to complete counts: the report keeps only the worst failing audits of each page, so ' +
   'lighthouseAudits counts the pages among those, and pages[].omittedAudits says how many more a page had. ' +
-  'pages[].lighthouseWarnings counts the warnings of a run, such as an audit that crashed. Page checks run on ' +
+  'pages[].lighthouseWarnings counts the warnings of a run, such as an audit that crashed; the same fields appear ' +
+  'under pages[].desktop for the desktop run. Page checks run on ' +
   'every page that answered 200 with HTML. A page they could not inspect, or inspected only in part, has an ' +
   'issue saying so (http-status, not-html, fetch-failed, ' +
   'check-failed, html-too-large). Elsewhere, an issue type that is missing means the checks found nothing. ' +
@@ -36,8 +37,10 @@ const ABOUT =
   'written and the details are not available. A page line with content names a Markdown file (relative to this ' +
   "file) with the page's main content, the HTML as served before scripts run: read it to judge what the page " +
   'covers, how clearly and how accurately. A page line with screenshots names the mobile viewport and full-page ' +
-  'images Lighthouse captured (relative to this file, null when one is missing): open them to judge layout, visual ' +
-  'hierarchy and above-the-fold clarity. origins says for each audited origin whether its robots.txt lets the ' +
+  'images Lighthouse captured (relative to this file, null when one is missing), and desktopScreenshots names ' +
+  'the desktop ones when Lighthouse ran on desktop: open them to judge layout, visual hierarchy and ' +
+  'above-the-fold clarity. When Lighthouse ran on desktop, top-level desktopScores and desktopLighthouseAudits ' +
+  'and page-level desktop carry the desktop results alongside the mobile ones. origins says for each audited origin whether its robots.txt lets the ' +
   'crawlers of AI search products (aiSearch) and the AI training crawlers (aiTraining) read the audited pages, and ' +
   'the Content-Signal it declares. Blocking training only is a choice that keeps a site in AI search. ' +
   'origins also names the platform most of its pages run on, such as Shopify with the theme, or null: say where ' +
@@ -102,12 +105,12 @@ function findings(report) {
 
 // The failing Lighthouse audits by id across pages, on most pages first. Inputs that redirect to one page share a
 // run, so each run counts once, under the first page that ended up there.
-function lighthouseAudits(pages) {
+function lighthouseAudits(pages, key = 'lighthouse') {
   const runs = new Map()
-  for (const page of pages) if (page.lighthouse && !runs.has(page.finalUrl)) runs.set(page.finalUrl, page)
+  for (const page of pages) if (page[key] && !runs.has(page.finalUrl)) runs.set(page.finalUrl, page)
   const byId = new Map()
   for (const page of runs.values()) {
-    for (const audit of page.lighthouse.audits) {
+    for (const audit of page[key].audits) {
       const entry = byId.get(audit.id) ?? { id: audit.id, category: audit.category, title: audit.title, hits: [] }
       entry.hits.push({ url: page.url, score: audit.score })
       byId.set(audit.id, entry)
@@ -139,25 +142,33 @@ const lighthouseLine = ({ scores, omittedAudits, warnings }) => ({
 
 // One line per audited page, with the site issues that list it counted in, like the HTML report does, and the
 // page's --content file and Lighthouse screenshots when it has them.
-const pageLines = (pages, contentFiles, screenshotFiles) =>
+const pageLines = (pages, contentFiles, screenshotFiles, desktopScreenshotFiles) =>
   pages.map((page) => ({
     url: page.url,
     ...(page.finalUrl && page.finalUrl !== page.url ? { finalUrl: page.finalUrl } : {}),
     status: page.status,
     ...countSeverities(page.issues),
     ...(page.lighthouse ? lighthouseLine(page.lighthouse) : {}),
+    ...(page.lighthouseDesktop ? { desktop: lighthouseLine(page.lighthouseDesktop) } : {}),
     ...(contentFiles.has(page.url) ? { content: contentFiles.get(page.url) } : {}),
-    ...(screenshotFiles.has(page.url) ? { screenshots: screenshotFiles.get(page.url) } : {})
+    ...(screenshotFiles.has(page.url) ? { screenshots: screenshotFiles.get(page.url) } : {}),
+    ...(desktopScreenshotFiles.has(page.url) ? { desktopScreenshots: desktopScreenshotFiles.get(page.url) } : {})
   }))
 
 // A compact view of a finished report for a model to read first: issues grouped by type and by the element they
 // are about, Lighthouse audits grouped by id and one line per page. `reportPath` is where the full report was
 // written, relative to the digest, or null, `contentFiles` the --content file of each page by URL and
-// `screenshotFiles` its Lighthouse screenshots, relative to the digest. Only the page lines grow with the number of pages.
-export function buildDigest(report, { reportPath = null, contentFiles = new Map(), screenshotFiles = new Map() } = {}) {
+// `screenshotFiles` / `desktopScreenshotFiles` its Lighthouse screenshots, relative to the digest. Only the page
+// lines grow with the number of pages.
+export function buildDigest(
+  report,
+  { reportPath = null, contentFiles = new Map(), screenshotFiles = new Map(), desktopScreenshotFiles = new Map() } = {}
+) {
   const pages = pagesWithSiteIssues(report)
   const scores = averageScores(report.pages)
+  const desktopScores = averageScores(report.pages, 'lighthouseDesktop')
   const audits = lighthouseAudits(report.pages)
+  const desktopAudits = lighthouseAudits(report.pages, 'lighthouseDesktop')
   return {
     digestVersion: DIGEST_VERSION,
     about: ABOUT,
@@ -166,9 +177,11 @@ export function buildDigest(report, { reportPath = null, contentFiles = new Map(
     ...(report.origins ? { origins: report.origins } : {}),
     summary: { ...report.summary, health: pageHealth(pages) },
     ...(scores ? { scores } : {}),
+    ...(desktopScores ? { desktopScores } : {}),
     ...capped(report.skipped, MAX_SKIPPED, 'skipped', 'moreSkipped'),
     findings: findings(report),
     ...(audits.length ? { lighthouseAudits: audits } : {}),
-    pages: pageLines(pages, contentFiles, screenshotFiles)
+    ...(desktopAudits.length ? { desktopLighthouseAudits: desktopAudits } : {}),
+    pages: pageLines(pages, contentFiles, screenshotFiles, desktopScreenshotFiles)
   }
 }

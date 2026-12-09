@@ -65,7 +65,8 @@ function hoistAuditNotes(pages) {
       })
     }
   const blocks = pages.map((page) => lean(page.lighthouse))
-  return { blocks, notes: Object.fromEntries(notes) }
+  const desktopBlocks = pages.map((page) => lean(page.lighthouseDesktop))
+  return { blocks, desktopBlocks, notes: Object.fromEntries(notes) }
 }
 
 // Goes up by one when a field of the JSON report is removed, renamed or changes its meaning. The shape is
@@ -74,13 +75,14 @@ export const SCHEMA_VERSION = 1
 
 // The JSON report, which doubles as the data handed to Claude. `facts` is null for
 // pages that returned no HTML. `contentFiles` holds the --content file of each page by URL, relative to the report,
-// and `screenshotFiles` its Lighthouse screenshots ({ viewport, fullPage }).
+// and `screenshotFiles` / `desktopScreenshotFiles` its mobile and desktop Lighthouse screenshots ({ viewport, fullPage }).
 // `origins` says how the robots.txt of each audited origin treats AI crawlers. The server's report of one page has no
 // `coverage`, and no `origins` when it was stored before the server ran the site checks.
 /**
  * @param {{ pages: object[], site: object[], origins?: object[], skipped?: object[], coverage?: object,
  *   contentFiles?: Map<string, string>,
  *   screenshotFiles?: Map<string, { viewport: string | null, fullPage: string | null }>,
+ *   desktopScreenshotFiles?: Map<string, { viewport: string | null, fullPage: string | null }>,
  *   now?: Date }} input
  */
 export function buildReport({
@@ -91,15 +93,16 @@ export function buildReport({
   coverage,
   contentFiles = new Map(),
   screenshotFiles = new Map(),
+  desktopScreenshotFiles = new Map(),
   now = new Date()
 }) {
   const issues = [...pages.flatMap((page) => page.issues), ...site]
   const totals = countSeverities(issues)
-  const { blocks, notes } = hoistAuditNotes(pages)
+  const { blocks, desktopBlocks, notes } = hoistAuditNotes(pages)
   return {
     schemaVersion: SCHEMA_VERSION,
     generatedAt: now.toISOString(),
-    pages: pages.map(({ url, finalUrl, status, redirects, issues, facts, lighthouse }, i) => ({
+    pages: pages.map(({ url, finalUrl, status, redirects, issues, facts, lighthouse, lighthouseDesktop }, i) => ({
       url,
       finalUrl,
       status,
@@ -110,8 +113,10 @@ export function buildReport({
       ...(contentFiles.has(url) ? { content: contentFiles.get(url) } : {}),
       // Only present for a page that got Lighthouse screenshots in the --content folder.
       ...(screenshotFiles.has(url) ? { screenshots: screenshotFiles.get(url) } : {}),
+      ...(desktopScreenshotFiles.has(url) ? { desktopScreenshots: desktopScreenshotFiles.get(url) } : {}),
       // Only present when Lighthouse ran for the page (--lighthouse, --lighthouse-page or a urls file marker).
-      ...(lighthouse === undefined ? {} : { lighthouse: blocks[i] })
+      ...(lighthouse === undefined ? {} : { lighthouse: blocks[i] }),
+      ...(lighthouseDesktop === undefined ? {} : { lighthouseDesktop: desktopBlocks[i] })
     })),
     site: withSiteIds(site),
     // Always present in a report from the CLI, empty when no page loaded.

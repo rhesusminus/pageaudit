@@ -188,6 +188,11 @@ test('lighthouseFailed: builds an info issue with the same keys as other page is
   assert.deepEqual(Object.keys(issue), ['url', 'id', 'type', 'severity', 'category', 'source', 'message', 'context'])
   assert.match(issue.id, /^lighthouse-failed-[0-9a-f]{8}$/)
   assert.equal(issue.severity, 'info')
+  assert.equal(issue.message, 'Lighthouse could not audit the page: boom')
+  const desktop = lighthouseFailed('https://a.test/', 'boom', 'desktop')
+  assert.notEqual(desktop.id, issue.id)
+  assert.equal(desktop.message, 'Lighthouse could not audit the page on desktop: boom')
+  assert.equal(desktop.context, '')
 })
 
 // Builds an lhr with one failing performance audit of the given shape.
@@ -608,4 +613,35 @@ test('runLighthouse: passes the median run screenshots to onScreenshots and skip
   })
   assert.equal(result.summary.scores.seo, 50)
   assert.equal(read, false)
+})
+
+test('runLighthouse: passes the desktop config for desktop and no config for mobile', async () => {
+  const seen = []
+  const launch = async () => ({ port: 9222, kill: async () => {} })
+  const lighthouse = async (...args) => {
+    seen.push(args)
+    return { lhr: LHR }
+  }
+  await runLighthouse(['https://a.test/'], { launch, lighthouse })
+  await runLighthouse(['https://a.test/'], { launch, lighthouse, device: 'mobile' })
+  await runLighthouse(['https://a.test/'], { launch, lighthouse, device: 'desktop' })
+  assert.equal(seen[0][2], undefined)
+  assert.equal(seen[1][2], undefined)
+  assert.equal(seen[2][2].settings.formFactor, 'desktop')
+  assert.deepEqual(seen[0][1].onlyCategories, seen[2][1].onlyCategories)
+
+  const custom = { extends: 'lighthouse:default', settings: { formFactor: 'desktop' } }
+  let loaded = false
+  await runLighthouse(['https://a.test/'], {
+    launch,
+    lighthouse,
+    device: 'desktop',
+    desktopConfig: custom,
+    load: async () => {
+      loaded = true
+      return {}
+    }
+  })
+  assert.equal(loaded, false)
+  assert.equal(seen[3][2], custom)
 })

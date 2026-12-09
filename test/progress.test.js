@@ -157,3 +157,14 @@ test('lighthouseProgress: every phase fits whole in an 80-column terminal, up to
     assert.ok(line.endsWith(phase.text), line)
   }
 })
+
+test('lighthouseProgress: includes the device label when given', () => {
+  assert.equal(
+    lighthouseProgress({ done: 0, phase: null, run: 1 }, 2, 1, 80, 'desktop'),
+    `Lighthouse (desktop) ${progressBar(0)} 0/2 pages...`
+  )
+  const { calls, spinner } = fakeSpinners()
+  const lh = createProgress({ enabled: true, stream: TTY, spinner }).lighthouse(2, 1, 'mobile')
+  lh.stop()
+  assert.equal(calls[0][1], `Lighthouse (mobile) ${progressBar(0)} 0/2 pages...`)
+})
