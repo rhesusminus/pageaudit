@@ -107,7 +107,7 @@ The report schema lives in [schema/report.schema.json](schema/report.schema.json
 
 ### Lighthouse
 
-`--lighthouse` runs [Lighthouse](https://github.com/GoogleChrome/lighthouse) in headless Chrome on each page that returns HTML, one page at a time, so expect several seconds per page. Each page receives its category scores, core metrics and up to 10 worst failing audits; slow metrics and low scores become `info` or `warning` issues (never errors). Pass `--lighthouse-device desktop` or `--lighthouse-device both` to audit desktop as well as the mobile default. To keep reports focused, select key pages with `--lighthouse-page` or append `lighthouse` to a URL in a URL file—when combined with `--lighthouse`, the remaining pages receive only a short summary. Lab numbers vary between runs, so use `--lighthouse-runs 3` before failing a build on them. See [docs/lighthouse.md](docs/lighthouse.md).
+`--lighthouse` runs [Lighthouse](https://github.com/GoogleChrome/lighthouse) in headless Chrome on each page that returns HTML, one page at a time, so expect several seconds per page. Each page receives its category scores, core metrics and up to 10 worst failing audits; slow metrics and low scores become `info` or `warning` issues (never errors). Pass `--lighthouse-device desktop` to audit desktop instead of mobile, or `--lighthouse-device both` for both. To keep reports focused, select key pages with `--lighthouse-page` or append `lighthouse` to a URL in a URL file - when combined with `--lighthouse`, the remaining pages receive only a short summary. Lab numbers vary between runs, so use `--lighthouse-runs 3` before failing a build on them. See [docs/lighthouse.md](docs/lighthouse.md).
 
 ## Checks
 
