@@ -176,7 +176,8 @@ async function addLighthouse(pages, progress, runner, { all, chosen, runs, devic
   runs ??= 1
   const isDetailed = (page) => picked.size === 0 || isPicked(page)
   for (const d of devices) {
-    const label = devices.length > 1 ? d : ''
+    // Labelled like the reports: desktop always, mobile only next to desktop.
+    const label = devices.length > 1 || d === 'desktop' ? d : ''
     await runLighthouseDevice(targets, urls, { progress, runner, runs, device: d, label, isDetailed, writer })
   }
 }

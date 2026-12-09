@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ADVICE } from '../src/advice.js'
-import { lighthouseIssues } from '../src/lighthouse-issues.js'
+import { issueId } from '../src/issue-id.js'
+import { lighthouseFailed } from '../src/lighthouse.js'
+import { lighthouseIssueId, lighthouseIssues } from '../src/lighthouse-issues.js'
 
 const summary = (metrics = {}, scores = {}, extra = {}) => ({
   scores: { performance: 100, accessibility: 100, 'best-practices': 100, seo: 100, ...scores },
@@ -120,4 +122,13 @@ test('lighthouseIssues: desktop issues use distinct ids, desktop wording and pre
   assert.equal(lcp.selector, 'div.hero > img')
   assert.equal(score.message, 'The desktop Lighthouse performance score is 40 out of 100 (90 and up is good)')
   assert.equal(score.context, 'desktop: performance 40')
+})
+
+test('lighthouseIssueId: mobile ids have no device part, and every desktop issue uses the same desktop part', () => {
+  assert.equal(lighthouseIssueId(URL_, 'lcp-slow'), issueId(URL_, 'lcp-slow', ''))
+  assert.equal(lighthouseIssueId(URL_, 'lcp-slow', 'mobile'), issueId(URL_, 'lcp-slow', ''))
+  assert.equal(lighthouseIssueId(URL_, 'lcp-slow', 'desktop'), issueId(URL_, 'lcp-slow', 'desktop'))
+  const [lcp] = lighthouseIssues(URL_, summary({ lcp: 5000 }), 'desktop')
+  assert.equal(lcp.id, lighthouseIssueId(URL_, 'lcp-slow', 'desktop'))
+  assert.equal(lighthouseFailed(URL_, 'boom', 'desktop').id, lighthouseIssueId(URL_, 'lighthouse-failed', 'desktop'))
 })

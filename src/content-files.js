@@ -20,6 +20,9 @@ const SCREENSHOT_SLOTS = {
   ]
 }
 
+// The slots of a page's screenshots, the same on every device.
+const SLOTS = SCREENSHOT_SLOTS.mobile.map(([slot]) => slot)
+
 const mdBase = (name) => name.slice(0, -3)
 const imageBase = (name) => SCREENSHOT_IMAGE.exec(name)?.[1] ?? null
 
@@ -138,8 +141,7 @@ function stagedNames(staged, stagedShots) {
   const names = [...staged.values()]
   for (const map of [stagedShots.mobile, stagedShots.desktop]) {
     for (const shots of map.values()) {
-      if (shots.viewport) names.push(shots.viewport)
-      if (shots.fullPage) names.push(shots.fullPage)
+      for (const slot of SLOTS) if (shots[slot]) names.push(shots[slot])
     }
   }
   return names
@@ -148,7 +150,7 @@ function stagedNames(staged, stagedShots) {
 async function moveShots(dir, staging, shots, movedNames) {
   if (!shots) return null
   const moved = { viewport: null, fullPage: null }
-  for (const slot of ['viewport', 'fullPage']) {
+  for (const slot of SLOTS) {
     if (!shots[slot]) continue
     await rename(join(staging, shots[slot]), join(dir, shots[slot]))
     moved[slot] = join(dir, shots[slot])

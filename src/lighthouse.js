@@ -1,8 +1,8 @@
 // runLighthouse(urls): optional Lighthouse run, trimmed to scores, metrics and failing audits.
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { issueId } from './issue-id.js'
 import { describe, itemsOf, savings } from './lighthouse-detail.js'
+import { lighthouseIssueId } from './lighthouse-issues.js'
 import { SOURCES } from './sources.js'
 
 export const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo']
@@ -146,7 +146,7 @@ export function phaseOf(message) {
 
 async function runOnce(url, { lighthouse, port, config }) {
   const flags = { port, output: 'json', logLevel: 'silent', onlyCategories: CATEGORIES }
-  const result = config ? await lighthouse(url, flags, config) : await lighthouse(url, flags)
+  const result = await lighthouse(url, flags, config)
   if (!result?.lhr) throw new Error('no result')
   if (result.lhr.runtimeError) throw new Error(result.lhr.runtimeError.message)
   return result.lhr
@@ -314,7 +314,7 @@ export const lighthouseFailed = (url, message, device = 'mobile') => {
   const desktop = device === 'desktop'
   return {
     url,
-    id: issueId(url, 'lighthouse-failed', desktop ? 'desktop' : ''),
+    id: lighthouseIssueId(url, 'lighthouse-failed', device),
     type: 'lighthouse-failed',
     severity: 'info',
     category: 'best-practice',

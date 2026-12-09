@@ -625,9 +625,8 @@ test('runLighthouse: passes the desktop config for desktop and no config for mob
   await runLighthouse(['https://a.test/'], { launch, lighthouse })
   await runLighthouse(['https://a.test/'], { launch, lighthouse, device: 'mobile' })
   await runLighthouse(['https://a.test/'], { launch, lighthouse, device: 'desktop' })
-  assert.equal(seen[0].length, 2)
-  assert.equal(seen[1].length, 2)
-  assert.equal(seen[2].length, 3)
+  assert.equal(seen[0][2], undefined)
+  assert.equal(seen[1][2], undefined)
   assert.equal(seen[2][2].settings.formFactor, 'desktop')
   assert.deepEqual(seen[0][1].onlyCategories, seen[2][1].onlyCategories)
 

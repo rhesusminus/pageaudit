@@ -68,12 +68,7 @@ function coverScoresNote(scores, desktopScores) {
 
 function coverScores(scores, desktopScores) {
   if (!scores && !desktopScores) return ''
-  const rings =
-    scores && desktopScores
-      ? markup`${scoreRings(scores, 'Mobile')}${scoreRings(desktopScores, 'Desktop')}`
-      : scores
-        ? scoreRings(scores)
-        : scoreRings(desktopScores, 'Desktop')
+  const rings = markup`${scores ? scoreRings(scores, desktopScores ? 'Mobile' : '') : ''}${desktopScores ? scoreRings(desktopScores, 'Desktop') : ''}`
   const note = coverScoresNote(scores, desktopScores)
   return markup`${rings}${note ? markup`<p class="rings-note">${note}</p>` : ''}`
 }
