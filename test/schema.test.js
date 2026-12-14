@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
 import { run } from '../src/cli.js'
+import { buildDiff, DIFF_VERSION } from '../src/diff.js'
 import { buildDigest, DIGEST_VERSION } from '../src/digest.js'
 import { runLighthouse } from '../src/lighthouse.js'
 import { buildReport, SCHEMA_VERSION } from '../src/report.js'
@@ -30,6 +31,13 @@ const validateDigest = ajv.compile(digestSchema)
 const checkDigest = (digest) => {
   validateDigest(digest)
   return errorsOf(validateDigest)
+}
+// The diff schema also refers to the report schema for issues, rules and summary.
+const diffSchema = JSON.parse(await readFile(new URL('../schema/diff.schema.json', import.meta.url), 'utf8'))
+const validateDiff = ajv.compile(diffSchema)
+const checkDiff = (diff) => {
+  validateDiff(diff)
+  return errorsOf(validateDiff)
 }
 
 const url = (name) => `${FIXTURE_HOST}/${name}`
@@ -386,4 +394,40 @@ test('schema: a result an older server stored as the runner page is returned in 
   assert.deepEqual(check(audit.result), [])
   assert.equal(audit.result.generatedAt, '2026-11-01T10:00:00.000Z')
   assert.deepEqual(audit.result.pages[0].issues, page.issues)
+})
+
+test('schema: diff outputs validate against diff.schema.json and reject extra fields', async (t) => {
+  const before = await fullReport(t, ['--lighthouse-device', 'both'], (n) => 0.4 + (n % 2) / 10)
+  const after = structuredClone(before)
+  // Produce every diff bucket: removed page, added page, fixed issue, new issue, changed issue, moved id and scores.
+  const removed = after.pages.pop()
+  after.pages.push({
+    ...removed,
+    url: `${FIXTURE_HOST}/added-page`,
+    finalUrl: `${FIXTURE_HOST}/added-page`,
+    issues: []
+  })
+  const badPage = after.pages.find((p) => p.issues.length > 1)
+  badPage.issues.shift()
+  badPage.issues[0] = {
+    ...badPage.issues[0],
+    id: `${badPage.issues[0].id}-moved`,
+    message: `${badPage.issues[0].message} (changed)`
+  }
+  const lhPage = after.pages.find((p) => p.lighthouse && p.lighthouseDesktop)
+  lhPage.lighthouse.scores.performance = 90
+  lhPage.lighthouseDesktop.scores.performance = 95
+
+  const diff = buildDiff(before, after, { beforePath: 'before.json', afterPath: 'after.json' })
+  assert.deepEqual(checkDiff(diff), [])
+  assert.equal(diffSchema.properties.diffVersion.const, DIFF_VERSION)
+  assert.ok(diff.fixed.length > 0)
+  assert.ok(diff.changed.length > 0)
+  assert.ok(diff.moved.length > 0)
+  assert.ok(diff.notRechecked.length > 0)
+  assert.ok(diff.scores.average && diff.scores.desktopAverage && diff.scores.pages.length > 0)
+
+  const extra = structuredClone(diff)
+  extra.surprise = true
+  assert.notDeepEqual(checkDiff(extra), [])
 })

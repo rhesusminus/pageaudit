@@ -31,7 +31,7 @@ export const h1sAtCap = (h1s) => h1s.length >= MAX_H1S
 
 // What each issue type found in the report means, so the JSON is self-explanatory:
 // { title, why, fix } per type, once instead of on every issue.
-function reportRules(issues) {
+export function reportRules(issues) {
   const rules = {}
   for (const { type } of issues) {
     const advice = adviceFor(type)
