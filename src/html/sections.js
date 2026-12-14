@@ -21,12 +21,12 @@ const MAX_AUDITS = 8
 const RING_RADIUS = 52
 
 // The audit date as the person running the audit saw it, in their own time zone.
-const formatDate = (iso, timeZone) =>
+export const formatDate = (iso, timeZone) =>
   new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone }).format(new Date(iso))
 
 const scoreBand = (score) => (score >= 90 ? 'good' : score >= 50 ? 'average' : 'poor')
 
-const severityBadge = (severity) => markup`<span class="sev sev-${severity}">${SEVERITY_WORDS[severity]}</span>`
+export const severityBadge = (severity) => markup`<span class="sev sev-${severity}">${SEVERITY_WORDS[severity]}</span>`
 
 // A zero score has no arc: a round cap on a zero-length dash would draw a stray dot.
 const arc = (score) =>
@@ -50,7 +50,7 @@ function ring(id, score) {
   </li>`
 }
 
-function scoreRings(scores, heading = '') {
+export function scoreRings(scores, heading = '') {
   const aria = heading ? `${heading} speed and quality scores` : 'Speed and quality scores'
   return markup`${heading ? markup`<p class="rings-heading">${heading}</p>` : ''}
     <ul class="rings" aria-label="${aria}">
@@ -139,34 +139,40 @@ function affectedItem(hit, { headline, mixed }, showEvidence) {
   </li>`
 }
 
-function fixItem(group, index) {
+export function fixItem(
+  group,
+  index,
+  { showFix = true, badges = severityBadge(group.severity), hitItem, evidenceOf = (hit) => hit } = {}
+) {
   const advice = adviceFor(group.type)
   // With advice, the heading is its title, so the message of the hits is not on the card yet.
   const messages = {
     headline: advice ? null : group.message,
     mixed: group.hits.some((hit) => hit.message !== group.message)
   }
+  const renderHit = hitItem ?? ((hit, showEvidence) => affectedItem(hit, messages, showEvidence))
+  const showSharedMessage = !hitItem && advice && !messages.mixed
   return markup`<li class="fix">
     <span class="fix-num" aria-hidden="true">${index + 1}</span>
     <div class="fix-body">
       <p class="fix-head">
-        ${severityBadge(group.severity)}<span class="fix-count">${plural(group.urls.length, 'page')} affected</span>
+        ${badges}<span class="fix-count">${plural(group.urls.length, 'page')} affected</span>
       </p>
       <h3>${advice?.title ?? group.message}</h3>
       ${
         advice
           ? markup`<p>${advice.why}</p>
-              <p><strong>How to fix:</strong> ${advice.fix}</p>`
+              ${showFix ? markup`<p><strong>How to fix:</strong> ${advice.fix}</p>` : ''}`
           : ''
       }
       <details>
         <summary>Show where</summary>
-        ${advice && !messages.mixed ? markup`<p class="note">${group.message}</p>` : ''}
+        ${showSharedMessage ? markup`<p class="note">${group.message}</p>` : ''}
         <ul class="affected">
-          ${group.hits.map((hit, i) => affectedItem(hit, messages, i < MAX_EVIDENCE_HITS))}
+          ${group.hits.map((hit, i) => renderHit(hit, i < MAX_EVIDENCE_HITS))}
         </ul>
         ${
-          group.hits.slice(MAX_EVIDENCE_HITS).some(hasEvidence)
+          group.hits.slice(MAX_EVIDENCE_HITS).some((hit) => hasEvidence(evidenceOf(hit)))
             ? markup`<p class="note">Element details are shown for the first ${MAX_EVIDENCE_HITS} of ${group.hits.length}.</p>`
             : ''
         }
@@ -184,7 +190,7 @@ export function fixesSection(groups) {
               Most important first. Each item is one kind of problem, with every page it appears on.
             </p>
             <ol class="fixes">
-              ${groups.map(fixItem)}
+              ${groups.map((group, i) => fixItem(group, i))}
             </ol>`
         : markup`<p class="lede">Nothing to fix. The checks found no problems.</p>`
     }

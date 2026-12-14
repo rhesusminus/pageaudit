@@ -212,6 +212,16 @@ pre code { margin: 0; display: inline; }
 .redirects { margin-top: 1rem; }
 .redirects ol { display: grid; gap: 0.25rem; margin-top: 0.25rem; overflow-wrap: anywhere; font-size: 0.9375rem; }
 .sources { display: grid; gap: 0.25rem; margin-top: 0.5rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+.table-scroll { overflow-x: auto; margin-top: 0.75rem; }
+.diff-scores-table th, .diff-scores-table td { padding-inline: 0.5rem; white-space: nowrap; }
+.diff-scores-table th:first-child, .diff-scores-table td:first-child { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+.diff-scores-table th:not(:first-child), .diff-scores-table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.delta-up { color: var(--good); font-weight: 600; }
+.delta-down { color: var(--err); font-weight: 600; }
+.diff-change-lines { display: grid; gap: 0.2rem; margin-top: 0.25rem; }
+.diff-reasons { display: grid; gap: 1rem; margin-top: 1rem; }
+.diff-reason-title { font-weight: 600; margin-bottom: 0.25rem; }
+.sev-arrow { color: var(--ink-2); font-size: 0.875rem; }
 .site-footer { padding-bottom: 3rem; color: var(--ink-2); font-size: 0.875rem; }
 
 @media (max-width: 36rem) {

@@ -22,6 +22,7 @@ node bin/pageaudit.js https://example.com --json                # raw JSON repor
 node bin/pageaudit.js https://example.com --lighthouse          # also run Lighthouse (needs Chrome)
 node bin/pageaudit.js --sitemap https://example.com/sitemap.xml \
   --lighthouse-page https://example.com/ --lighthouse-page https://example.com/products/a   # full Lighthouse detail on key pages only
+node bin/pageaudit.js diff before.json after.json               # compare two saved JSON reports
 npm test
 ```
 
@@ -77,7 +78,7 @@ A page that cannot be fetched or returns an error status is recorded as an error
 
 Invalid output paths fail fast with exit 2 before any page is fetched: a directory or missing parent directory for `--out`, `--digest` or `--html`, an existing file for `--content`, or two outputs pointing to the same path. Any write failure at the end of the audit also exits 2.
 
-See [docs/cli.md](docs/cli.md) for full details on interactive prompts, inputs, output, exit codes and the HTML report.
+See [docs/cli.md](docs/cli.md) for full details on interactive prompts, inputs, output, exit codes and the HTML report, and [docs/diff.md](docs/diff.md) for comparing two saved reports with `pageaudit diff`.
 
 ### HTML report
 

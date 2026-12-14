@@ -267,7 +267,7 @@ async function writeFiles(options, report, { logo, content }) {
 
 // The logo is read before the audit starts, so a bad file fails fast. Returns the data
 // URI, null when there is no logo, or undefined after printing why it failed.
-async function loadLogo(path) {
+export async function loadLogo(path) {
   if (!path) return null
   try {
     return await readLogo(path)

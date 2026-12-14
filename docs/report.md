@@ -1,6 +1,6 @@
 # The JSON report
 
-How to read the JSON report (`--json`, `--out`), the digest (`--digest`) and the page content files (`--content`). The Lighthouse part of a page is described in [lighthouse.md](lighthouse.md).
+How to read the JSON report (`--json`, `--out`), the digest (`--digest`) and the page content files (`--content`). The Lighthouse part of a page is described in [lighthouse.md](lighthouse.md), and comparing two saved JSON reports in [diff.md](diff.md).
 
 The JSON report is meant to be read by a person or a model. Write it to a file and ask Claude Code to read it:
 

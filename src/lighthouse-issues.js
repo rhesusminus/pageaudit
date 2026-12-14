@@ -47,11 +47,26 @@ const SCORE_RULES = [
 ]
 const SCORE_GOOD = 90
 const SCORE_POOR = 50
+const DESKTOP_CONTEXT_PREFIX = 'desktop: '
+
+// All issue types produced by a Lighthouse run, including a failed run.
+export const LIGHTHOUSE_ISSUE_TYPES = new Set([
+  ...METRIC_RULES.map((rule) => rule.type),
+  ...SCORE_RULES.map((rule) => rule.type),
+  'lighthouse-failed'
+])
 
 // The id of a Lighthouse issue, from the page, the type and the device, so mobile and desktop issues of one type
 // never collide on a page. Mobile ids carry no device part, so they stay the ids of reports from before desktop runs.
 export const lighthouseIssueId = (url, type, device = 'mobile') =>
   issueId(url, type, device === 'desktop' ? 'desktop' : '')
+
+// Which device ('mobile' or 'desktop') a Lighthouse issue came from.
+export function lighthouseIssueDevice(issue) {
+  if (issue.context?.startsWith(DESKTOP_CONTEXT_PREFIX)) return 'desktop'
+  if (issue.url && issue.id === lighthouseIssueId(issue.url, issue.type, 'desktop')) return 'desktop'
+  return 'mobile'
+}
 
 const make = (url, rule, fields, device) => {
   const desktop = device === 'desktop'
@@ -63,7 +78,7 @@ const make = (url, rule, fields, device) => {
     category: rule.category,
     source: rule.source ?? SOURCES.lighthouse,
     message: fields.message,
-    context: desktop ? `desktop: ${fields.context}` : fields.context,
+    context: desktop ? `${DESKTOP_CONTEXT_PREFIX}${fields.context}` : fields.context,
     ...fields.evidence,
     actual: fields.actual,
     expected: fields.expected

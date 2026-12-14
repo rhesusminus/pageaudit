@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/rhesusminus/pageaudit/main/schema/diff.schema.json",
+  "title": "pageaudit diff",
+  "description": "The JSON diff written by pageaudit diff (--json, --out). Compares two saved JSON reports. diffVersion goes up by one when a field is removed, renamed or changes its meaning. Adding an optional field does not change it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "diffVersion",
+    "generatedAt",
+    "before",
+    "after",
+    "counts",
+    "pages",
+    "fixed",
+    "new",
+    "changed",
+    "moved",
+    "notRechecked",
+    "scores",
+    "rules"
+  ],
+  "properties": {
+    "diffVersion": { "const": 1 },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "before": { "$ref": "#/$defs/reportRef" },
+    "after": { "$ref": "#/$defs/reportRef" },
+    "counts": {
+      "description": "Issue counts per outcome, split by severity. Unchanged issues are counted here and not listed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fixed", "new", "changed", "unchanged", "notRechecked"],
+      "properties": {
+        "fixed": { "$ref": "#/$defs/severityCounts" },
+        "new": { "$ref": "#/$defs/severityCounts" },
+        "changed": { "$ref": "#/$defs/severityCounts" },
+        "unchanged": { "$ref": "#/$defs/severityCounts" },
+        "notRechecked": { "$ref": "#/$defs/severityCounts" }
+      }
+    },
+    "pages": {
+      "description": "Pages present in only one of the two reports, paired by normalized URL without trailing slash.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "removed"],
+      "properties": {
+        "added": { "type": "array", "items": { "type": "string" } },
+        "removed": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "fixed": {
+      "description": "Issues present in before and gone in after, where the check ran in after.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/issue" }
+    },
+    "new": {
+      "description": "Issues present in after that did not match any issue in before.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/issue" }
+    },
+    "changed": {
+      "description": "Matched issues whose severity or message changed between before and after.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/changedIssue" }
+    },
+    "moved": {
+      "description": "Matched issues whose id changed between before and after (for example after an element was inserted earlier in the page).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/movedId" }
+    },
+    "notRechecked": {
+      "description": "Issues from before that did not appear in after because the page or check was not run, never counted as fixed.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/notRechecked" }
+    },
+    "scores": {
+      "description": "Lighthouse score comparisons (mobile and desktop) for site averages and paired pages where both reports have scores.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["average", "desktopAverage", "pages"],
+      "properties": {
+        "average": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/scoreComparison" }] },
+        "desktopAverage": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/scoreComparison" }] },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/pageScores" } }
+      }
+    },
+    "rules": {
+      "description": "What each issue type in fixed, new and changed means, by type.",
+      "type": "object",
+      "additionalProperties": { "$ref": "report.schema.json#/$defs/rule" }
+    }
+  },
+  "$defs": {
+    "reportRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "generatedAt", "summary"],
+      "properties": {
+        "path": { "type": ["string", "null"] },
+        "generatedAt": { "type": "string", "format": "date-time" },
+        "summary": { "$ref": "report.schema.json#/$defs/summary" }
+      }
+    },
+    "severityCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errors", "warnings", "infos"],
+      "properties": {
+        "errors": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 },
+        "infos": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "issue": {
+      "oneOf": [{ "$ref": "report.schema.json#/$defs/pageIssue" }, { "$ref": "report.schema.json#/$defs/siteIssue" }]
+    },
+    "changedIssue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after"],
+      "properties": {
+        "before": { "$ref": "#/$defs/issue" },
+        "after": { "$ref": "#/$defs/issue" },
+        "beforeId": { "type": "string" },
+        "afterId": { "type": "string" }
+      }
+    },
+    "movedId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beforeId", "afterId"],
+      "properties": {
+        "beforeId": { "type": "string" },
+        "afterId": { "type": "string" }
+      }
+    },
+    "notRechecked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issue", "reason"],
+      "properties": {
+        "issue": { "$ref": "#/$defs/issue" },
+        "reason": { "type": "string" }
+      }
+    },
+    "scoreMap": {
+      "type": "object",
+      "additionalProperties": { "$ref": "report.schema.json#/$defs/score" }
+    },
+    "deltaMap": {
+      "type": "object",
+      "additionalProperties": { "type": ["integer", "null"], "minimum": -100, "maximum": 100 }
+    },
+    "scoreComparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after", "delta"],
+      "properties": {
+        "before": { "$ref": "#/$defs/scoreMap" },
+        "after": { "$ref": "#/$defs/scoreMap" },
+        "delta": { "$ref": "#/$defs/deltaMap" }
+      }
+    },
+    "pageScores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string" },
+        "mobile": { "$ref": "#/$defs/scoreComparison" },
+        "desktop": { "$ref": "#/$defs/scoreComparison" }
+      }
+    }
+  }
+}

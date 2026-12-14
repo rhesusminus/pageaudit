@@ -1,6 +1,6 @@
 # Using the CLI
 
-The details behind the Usage section of the README.
+The details behind the Usage section of the README. To compare two saved JSON reports, see [diff.md](diff.md).
 
 ## Run with no arguments
 
@@ -61,3 +61,5 @@ It has a cover with the client, the date, a one-sentence verdict and, with `--li
 The evidence behind the findings is in collapsed sections, so the report still reads top down. **Show the element** on a problem shows its CSS selector, its markup and, for length checks, what was found against what was expected (for the first 20 pages of a problem). Each page card has **More about this page** (the platform and theme when one is recognized, canonical, viewport, robots, Open Graph, the author and the published and updated dates when the page gives them, structured data, the products of the Product markup, the heading outline, images without alt text and link samples) and the full redirect chain. In the speed and quality test, every finding has a **Show details** section with what it means, the estimated saving and the affected files and elements, and the largest element on screen is named. When some pages are picked with `--lighthouse-page`, the other pages only get the short summary, so their findings show no saving or affected files and elements. The warnings of the run, such as a redirected test URL or an audit that crashed, are listed after the findings. The Lighthouse version, the device and, with `--lighthouse-runs`, the spread of the scores are noted below it.
 
 All text taken from audited sites is escaped, and the logo is embedded as a data URI. A logo that cannot be read, or one over the size limit, exits 2 before any page is fetched.
+
+`pageaudit diff before.json after.json --html diff.html` builds a matching self-contained "What changed" HTML page for customers, with the same `--title`, `--client` and `--logo` options; see [diff.md](diff.md).
