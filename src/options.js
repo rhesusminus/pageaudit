@@ -72,7 +72,8 @@ Options:
   -h, --help           show this help
 
 --urls-file, --sitemap and --lighthouse-page can be given more than once.
-Run with no arguments in a terminal to be asked what to audit, shown the command and asked whether to run it.`
+Run with no arguments in a terminal to be asked what to audit, shown the command and asked whether to run it.
+Run "pageaudit diff <before.json> <after.json>" to compare two saved JSON reports ("pageaudit diff --help").`
 
 function integer(name, value, min, max = Infinity) {
   if (value === undefined) return undefined
@@ -84,9 +85,25 @@ function integer(name, value, min, max = Infinity) {
 }
 
 // An empty value, such as --out "", is almost always a shell variable that was not set.
-function requireValues(values, names) {
+export function requireValues(values, names) {
   for (const name of names) {
     if (values[name] === '') throw new Error(`--${name} needs a value`)
+  }
+}
+
+// Validates --fail-on, defaulting to "error".
+export function parseFailOn(values) {
+  const failOn = values['fail-on'] ?? 'error'
+  if (failOn !== 'error' && failOn !== 'warning') {
+    throw new Error(`--fail-on must be "error" or "warning", got "${failOn}"`)
+  }
+  return failOn
+}
+
+// Refuses HTML branding options when --html was not given.
+export function checkBranding(values) {
+  if (!values.html && (values.title || values.client || values.logo)) {
+    throw new Error('--title, --client and --logo only apply together with --html')
   }
 }
 
@@ -94,17 +111,12 @@ export function parseOptions(argv) {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: OPTIONS })
   requireValues(values, ['out', 'digest', 'content', 'html', 'title', 'client', 'logo'])
   if (values['lighthouse-page']?.includes('')) throw new Error('--lighthouse-page needs a value')
-  const failOn = values['fail-on'] ?? 'error'
-  if (failOn !== 'error' && failOn !== 'warning') {
-    throw new Error(`--fail-on must be "error" or "warning", got "${failOn}"`)
-  }
+  const failOn = parseFailOn(values)
   const lighthouseDevice = values['lighthouse-device']
   if (lighthouseDevice !== undefined && !LIGHTHOUSE_DEVICES.has(lighthouseDevice)) {
     throw new Error(`--lighthouse-device must be "mobile", "desktop" or "both", got "${lighthouseDevice}"`)
   }
-  if (!values.html && (values.title || values.client || values.logo)) {
-    throw new Error('--title, --client and --logo only apply together with --html')
-  }
+  checkBranding(values)
   return {
     help: values.help,
     urls: positionals,

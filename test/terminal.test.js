@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { stripVTControlCharacters } from 'node:util'
 import chalk from 'chalk'
+import { buildDiff } from '../src/diff.js'
+import { formatDiff } from '../src/diff-terminal.js'
 import { buildReport } from '../src/report.js'
 import {
   formatIssueTable,
@@ -491,4 +493,121 @@ test('formatReport: labels desktop Lighthouse, and labels both mobile and deskto
   assert.match(bothText, /^ {2}Lighthouse \(mobile\): performance 70 {2}seo 90$/m)
   assert.match(bothText, /^ {2}Lighthouse \(desktop\): performance 98 {2}seo 100$/m)
   assert.ok(bothText.indexOf('Lighthouse (mobile):') < bothText.indexOf('Lighthouse (desktop):'))
+})
+
+const diffIssue = (overrides) => ({
+  url: 'https://a.test/p',
+  id: 'x-11111111',
+  type: 'missing-alt',
+  severity: 'error',
+  category: 'accessibility',
+  source: 'https://w3.org/',
+  message: 'Image missing alt attribute',
+  context: '<img src="/a.jpg">',
+  ...overrides
+})
+
+const diffPage = (url, issues, scores) => ({
+  url,
+  finalUrl: url,
+  status: 200,
+  redirects: [],
+  facts: { title: 'A', description: null, h1s: [], hreflang: [] },
+  issues,
+  ...(scores ? { lighthouse: lhBlock([], { scores }) } : {})
+})
+
+const SAMPLE_BEFORE_PAGES = [
+  diffPage(
+    'https://a.test/p',
+    [
+      diffIssue({ id: 'fixed-1', type: 'missing-alt', message: 'Image missing alt attribute' }),
+      diffIssue({ id: 'chg-1', type: 'long-title', severity: 'info', category: 'seo', message: 'Title is 65 chars' })
+    ],
+    { performance: 70, accessibility: 90, 'best-practices': 100, seo: 80 }
+  ),
+  diffPage('https://a.test/gone', [
+    diffIssue({ url: 'https://a.test/gone', id: 'nr-1', type: 'missing-h1', severity: 'warning' })
+  ])
+]
+
+const SAMPLE_AFTER_PAGES = [
+  diffPage(
+    'https://a.test/p',
+    [
+      diffIssue({ id: 'new-1', type: 'missing-title', severity: 'error', category: 'seo', message: 'Missing <title>' }),
+      diffIssue({ id: 'chg-1', type: 'long-title', severity: 'warning', category: 'seo', message: 'Title is 80 chars' })
+    ],
+    { performance: 85, accessibility: 90, 'best-practices': 100, seo: 75 }
+  ),
+  diffPage('https://a.test/added', [])
+]
+
+test('formatDiff: renders every section and lines up at 80 and 114 columns', () => {
+  const diff = buildDiff(
+    buildReport({ pages: SAMPLE_BEFORE_PAGES, site: [] }),
+    buildReport({ pages: SAMPLE_AFTER_PAGES, site: [] })
+  )
+  for (const columns of [80, 114]) {
+    const plain = plainColored(() => formatDiff(diff, columns))
+    assert.deepEqual([...tableWidths(plain)], [columns], `width ${columns}`)
+    assert.match(plain, /^1 fixed, 1 new, 1 changed, 1 not re-checked/)
+    for (const heading of ['New', 'Fixed', 'Changed', 'Not re-checked', 'Pages', 'Scores']) {
+      assert.match(plain, new RegExp(`^${heading}$`, 'm'))
+    }
+    assert.match(plain, /page not audited \(1 issue\)/)
+    assert.match(plain, /\+ https:\/\/a\.test\/added/)
+    assert.match(plain, /- https:\/\/a\.test\/gone/)
+    assert.match(plain, /85 \(\+15\)/)
+    assert.match(plain, /75 \(-5\)/)
+  }
+})
+
+test('formatDiff: omits Scores when no scores moved', () => {
+  const lh = lhBlock([], { scores: { performance: 90, accessibility: 90, 'best-practices': 90, seo: 90 } })
+  const report = buildReport({
+    pages: [
+      {
+        url: 'https://a.test/',
+        finalUrl: 'https://a.test/',
+        status: 200,
+        redirects: [],
+        issues: [],
+        facts: null,
+        lighthouse: lh
+      }
+    ],
+    site: []
+  })
+  const plain = stripVTControlCharacters(formatDiff(buildDiff(report, report), 80))
+  assert.equal(plain, '0 fixed, 0 new, 0 changed, 0 not re-checked')
+})
+
+test('formatDiff: wrapped Not re-checked rows keep a 4-space indent on every continuation line at 80 columns', () => {
+  const urls = Array.from({ length: 4 }, (_, i) => `https://example.test/products/gentle-shampoo-variant-${i}`)
+  const before = buildReport({
+    pages: urls.map((url) => diffPage(url, [])),
+    site: [
+      {
+        type: 'broken-link',
+        severity: 'warning',
+        category: 'seo',
+        source: 'https://w3.org/',
+        message: 'Broken internal link',
+        context: 'https://example.test/missing (HTTP 404)',
+        urls
+      }
+    ]
+  })
+  const after = buildReport({ pages: urls.map((url) => diffPage(url, [])), site: [] })
+  const plain = stripVTControlCharacters(formatDiff(buildDiff(before, after), 80))
+  const lines = plain.split('\n')
+  const start = lines.findIndex((line) => line.includes('links not checked'))
+  const itemLines = lines.slice(start + 1).filter(Boolean)
+  assert.ok(itemLines.length >= 2, 'expected wrapped continuation lines')
+  assert.match(itemLines.join(' '), /https:\/\/example\.test\/missing \(HTTP 404\)/)
+  for (const line of itemLines) {
+    assert.ok(line.startsWith('    '), `expected 4-space indent: "${line}"`)
+    assert.ok(line.length <= 80, `exceeded 80 columns: ${line.length}`)
+  }
 })

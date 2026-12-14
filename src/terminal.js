@@ -6,7 +6,7 @@ import { compareSeverity, worstFirst } from './severity.js'
 
 // The report as tables for the terminal, sized to its width.
 
-const COLORS = { error: chalk.red, warning: chalk.yellow, info: chalk.cyan }
+export const COLORS = { error: chalk.red, warning: chalk.yellow, info: chalk.cyan }
 const CELL_PADDING = 2
 const MIN_WIDTH = 80
 const MAX_WIDTH = 114
@@ -18,7 +18,7 @@ const reportWidth = (columns) => Math.min(Math.max(columns || MAX_WIDTH, MIN_WID
 // columns keep their width and flexible columns share the rest by weight. A
 // flexible column with a max takes at most that, and leaves the rest to the
 // others, so a table needs one flexible column without a max.
-function columnWidths(columns, layout) {
+export function columnWidths(columns, layout) {
   const total = reportWidth(columns)
   const fixed = layout.filter((c) => c.width).reduce((sum, c) => sum + c.width, 0)
   const space = total - (layout.length + 1) - fixed
@@ -46,7 +46,7 @@ function share(space, layout, capped) {
 }
 
 // The width a column needs to show the widest of these texts and its heading on one line.
-const fit = (heading, texts) =>
+export const fit = (heading, texts) =>
   [heading, ...texts]
     .flatMap((text) => text.split('\n'))
     .reduce((widest, line) => Math.max(widest, stringWidth(line)), 0) + CELL_PADDING
@@ -103,16 +103,18 @@ function wrapLine(line, width) {
 
 // Wraps by display width ourselves: cli-table3's character wrapping counts ANSI escape codes as width and clips wide
 // characters instead of wrapping them. Takes plain text, so color the wrapped lines.
-const wrap = (text, width) => wrapText(text, width - CELL_PADDING)
+export const wrap = (text, width) => wrapText(text, width - CELL_PADDING)
 
-// A line of text below a heading, indented by two and wrapped to the report width.
-const indented = (text, columns) =>
-  wrapText(text, reportWidth(columns) - 2)
+// A line of text below a heading, indented by `spaces` and wrapped to the report width.
+export const indented = (text, columns, spaces = 2) => {
+  const pad = ' '.repeat(spaces)
+  return wrapText(text, reportWidth(columns) - spaces)
     .split('\n')
-    .map((line) => `  ${line}`)
+    .map((line) => `${pad}${line}`)
     .join('\n')
+}
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const bySeverity = (issues) => issues.toSorted((a, b) => compareSeverity(a.severity, b.severity))
 

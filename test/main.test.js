@@ -7,11 +7,12 @@ const tty = { isTTY: true }
 const pipe = { isTTY: undefined }
 const ARGS = ['https://a.test/', '--html', 'report.html']
 
-// main with a wizard that gives `setup` and an audit that exits 1, both recording their calls.
+// main with a wizard that gives `setup`, an audit that exits 1 and a diff that exits 0, all recording their calls.
 function start(t, argv, setup, { stdin = tty, stdout = tty, env = { TERM: 'xterm-256color' } } = {}) {
   const ask = t.mock.fn(async () => setup)
   const audit = t.mock.fn(async () => 1)
-  return { code: main(argv, { stdin, stdout, env, ask, audit }), ask, audit }
+  const diff = t.mock.fn(async () => 0)
+  return { code: main(argv, { stdin, stdout, env, ask, audit, diff }), ask, audit, diff }
 }
 
 test('main: runs the setup from the wizard once when told to run it now', async (t) => {
@@ -53,7 +54,23 @@ test('main: audits the arguments as given, without the wizard, when given any, n
   }
 })
 
+test('main: diff routes to the diff subcommand and never to the wizard', async (t) => {
+  for (const argv of [['diff'], ['diff', 'before.json', 'after.json', '--json']]) {
+    const { code, ask, audit, diff } = start(t, argv, { args: ARGS, runNow: true })
+    assert.equal(await code, 0)
+    assert.equal(ask.mock.callCount(), 0)
+    assert.equal(audit.mock.callCount(), 0)
+    assert.deepEqual(
+      diff.mock.calls.map((call) => call.arguments),
+      [[argv.slice(1)]]
+    )
+  }
+})
+
 test('main: bin/pageaudit.js runs it with the command line arguments', () => {
   const out = execFileSync(process.execPath, ['bin/pageaudit.js', '--help'], { encoding: 'utf8' })
   assert.match(out, /^Usage: pageaudit /)
+  assert.match(out, /pageaudit diff/)
+  const diffHelp = execFileSync(process.execPath, ['bin/pageaudit.js', 'diff', '--help'], { encoding: 'utf8' })
+  assert.match(diffHelp, /^Usage: pageaudit diff /)
 })
