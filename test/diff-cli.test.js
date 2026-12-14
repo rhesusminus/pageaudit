@@ -160,3 +160,46 @@ test('diff cli: --json prints parseable diff and --out writes it to disk', async
   assert.deepEqual(JSON.parse(await readFile(outPath, 'utf8')), parsed)
   assert.match(stderr, /JSON diff written to/)
 })
+
+test('diff cli: --html writes self-contained diff page and validates branding and paths', async (t) => {
+  const dir = await tempDir(t)
+  const before = await writeJson(
+    dir,
+    'before.json',
+    buildReport({ pages: [makePage('https://a.test/', [makeIssue('missing-alt', 'error')])], site: [] })
+  )
+  const after = await writeJson(dir, 'after.json', buildReport({ pages: [makePage('https://a.test/')], site: [] }))
+  const logoPath = join(dir, 'logo.svg')
+  await writeFile(logoPath, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>')
+  const htmlPath = join(dir, 'diff.html')
+  const outPath = join(dir, 'diff.json')
+
+  const { code, stderr } = await execDiff(t, [
+    before,
+    after,
+    '--json',
+    '--html',
+    htmlPath,
+    '--title',
+    'After fixes',
+    '--client',
+    'Acme',
+    '--logo',
+    logoPath
+  ])
+  assert.equal(code, 0)
+  assert.match(stderr, /HTML diff written to/)
+  const html = await readFile(htmlPath, 'utf8')
+  assert.match(html, /<title>After fixes - Acme<\/title>/)
+  assert.match(html, /data:image\/svg\+xml;base64,/)
+
+  // Invalid branding/path combinations exit 2.
+  for (const args of [
+    [before, after, '--client', 'Acme'],
+    [before, after, '--html', dir],
+    [before, after, '--out', outPath, '--html', outPath],
+    [before, after, '--html', htmlPath, '--logo', join(dir, 'missing.svg')]
+  ]) {
+    assert.equal((await execDiff(t, args)).code, 2, args.join(' '))
+  }
+})

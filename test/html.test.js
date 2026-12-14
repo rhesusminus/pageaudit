@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { ADVICE } from '../src/advice.js'
+import { buildDiff } from '../src/diff.js'
+import { diffVerdict, renderDiffHtml } from '../src/html/diff.js'
 import { escapeHtml, markup, raw } from '../src/html/escape.js'
 import { formatPageDate } from '../src/html/format.js'
 import { metricBand, siteWideIssues, verdict } from '../src/html/model.js'
@@ -606,4 +608,237 @@ test('renderHtml: cover average note appears once with both devices and notes di
     diffCount,
     /<p class="rings-note">Average of 3 pages on mobile and 2 on desktop tested for speed and quality\.<\/p>/
   )
+})
+
+function sampleHtmlDiff() {
+  const before = buildReport({
+    pages: [
+      page(
+        'https://a.test/',
+        [
+          issue('missing-alt', 'error', { id: 'fix-1', context: '<img src="/a.jpg">' }),
+          issue('long-title', 'info', { id: 'chg-1', message: 'Title is 65 chars', context: '<title>Long</title>' })
+        ],
+        { lighthouse: { ...lighthouse, scores: { performance: 60, accessibility: 90, 'best-practices': 90, seo: 80 } } }
+      ),
+      page('https://a.test/removed', [issue('missing-h1', 'warning', { id: 'nr-1' })])
+    ],
+    site: [],
+    now: new Date('2026-10-04T10:00:00Z')
+  })
+  const after = buildReport({
+    pages: [
+      page(
+        'https://a.test/',
+        [
+          issue('missing-title', 'error', { id: 'new-1', context: '<head>' }),
+          issue('long-title', 'warning', {
+            id: 'chg-1',
+            message: 'Title is 80 chars',
+            context: '<title>Longer</title>'
+          })
+        ],
+        { lighthouse: { ...lighthouse, scores: { performance: 88, accessibility: 90, 'best-practices': 90, seo: 95 } } }
+      ),
+      page('https://a.test/added', [])
+    ],
+    site: [],
+    now: NOW
+  })
+  return buildDiff(before, after, { now: NOW })
+}
+
+test('renderDiffHtml: renders cover, score rings, new/fixed/changed problems, score table and not re-checked', () => {
+  const diff = sampleHtmlDiff()
+  const out = renderDiffHtml(diff, {
+    title: 'Release check',
+    client: 'Acme Oy',
+    logo: bareLogo,
+    timeZone: 'UTC'
+  })
+  assert.match(out, /<title>Release check - Acme Oy<\/title>/)
+  assert.match(out, /<h1>\s*Release check\s*<\/h1>/)
+  assert.match(out, /<p class="client">\s*Acme Oy\s*<\/p>/)
+  assert.match(out, /1 problem fixed, 1 new, 1 changed\./)
+  assert.match(out, /4 October 2026/)
+  assert.match(out, /5 October 2026/)
+  for (const id of ['diff-summary', 'diff-new', 'diff-fixed', 'diff-changed', 'diff-scores', 'diff-not-rechecked']) {
+    assert.match(out, new RegExp(`<h2 id="${id}">`))
+  }
+  assert.match(out, /Before speed and quality scores/)
+  assert.match(out, /After speed and quality scores/)
+  assert.match(out, /Show where/)
+  assert.match(out, /These pages were not in the newer audit/)
+  assert.match(out, /not counted as fixed/)
+})
+
+// The part of the diff page from the section with this heading id up to the next section.
+const diffSection = (out, id) => {
+  const start = out.indexOf(`<h2 id="${id}">`)
+  assert.ok(start >= 0, id)
+  const end = out.indexOf('</section>', start)
+  return out.slice(start, end)
+}
+
+test('renderDiffHtml: fixed cards leave out the fix, changed cards show the severity change and their own lines', () => {
+  const out = renderDiffHtml(sampleHtmlDiff())
+  const fixed = diffSection(out, 'diff-fixed')
+  assert.match(fixed, new RegExp(ADVICE['missing-alt'].title))
+  assert.doesNotMatch(fixed, /How to fix:/)
+  assert.match(diffSection(out, 'diff-new'), /How to fix:/)
+
+  const changed = diffSection(out, 'diff-changed')
+  const head = changed.match(/<p class="fix-head">([\s\S]*?)<\/p>/)[1]
+  assert.match(head, /Worth a look[\s\S]*sev-arrow[\s\S]*Should fix/)
+  // A changed card lists its own before and after lines, not the shared message of an audit card.
+  assert.doesNotMatch(changed, /<p class="note">[^<]*<\/p>\s*<ul class="affected">/)
+  assert.match(changed, /Before: Title is 65 chars/)
+  assert.match(changed, /After: Title is 80 chars/)
+})
+
+test('renderDiffHtml: changed cards past the evidence cap say how many show element details', () => {
+  const issues = (prefix, severity) =>
+    Array.from({ length: 21 }, (_, i) =>
+      issue('long-title', severity, {
+        id: `${prefix}-${i}`,
+        url: `https://a.test/${i}`,
+        message: `Title is ${prefix === 'b' ? 65 : 80} chars`,
+        selector: 'html > head > title',
+        html: '<title>Long</title>'
+      })
+    )
+  const report = (list) => buildReport({ pages: list.map((one) => page(one.url, [one])), site: [], now: NOW })
+  const diff = buildDiff(report(issues('b', 'info')), report(issues('a', 'info')), { now: NOW })
+  assert.equal(diff.changed.length, 21)
+  assert.match(diffSection(renderDiffHtml(diff), 'diff-changed'), /Element details are shown for the first 20 of 21\./)
+})
+
+test('renderDiffHtml: escapes untrusted text, works without JS and makes no external requests', () => {
+  const evil = '<script>alert(1)</script> "quoted"'
+  const before = buildReport({
+    pages: [page('https://a.test/x?q="><script>', [issue('missing-alt', 'error', { id: 'a1', context: evil })])],
+    site: [],
+    now: NOW
+  })
+  const after = buildReport({
+    pages: [page('https://a.test/x?q="><script>', [issue('missing-title', 'error', { id: 'a2', context: evil })])],
+    site: [],
+    now: NOW
+  })
+  const out = renderDiffHtml(buildDiff(before, after, { now: NOW }), {
+    title: evil,
+    client: evil,
+    logo: bareLogo
+  })
+  assert.doesNotMatch(out, /<script>alert/)
+  assert.match(out, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/)
+  // Only the inline print helper script is present; disclosure uses native <details>.
+  assert.equal(out.match(/<script/g).length, 1)
+  assert.match(out, /<details>/)
+  assert.doesNotMatch(out, /<link\b|@import|url\(|<script[^>]*\bsrc=|<iframe/i)
+  const sources = [...out.matchAll(/\b(?:src|href)="([^"]*)"/g)].map((m) => m[1])
+  assert.ok(sources.every((value) => /^(https?:\/\/|data:image\/)/.test(value)))
+})
+
+test('diffVerdict: plain-language verdicts for each combination', () => {
+  const zero = { errors: 0, warnings: 0, infos: 0 }
+  assert.equal(
+    diffVerdict({ counts: { fixed: zero, new: zero, changed: zero } }),
+    'No problem changes found between these two audits.'
+  )
+  assert.equal(
+    diffVerdict({
+      counts: { fixed: { errors: 5, warnings: 2, infos: 0 }, new: { errors: 1, warnings: 0, infos: 0 }, changed: zero }
+    }),
+    '7 problems fixed, 1 new.'
+  )
+  assert.equal(
+    diffVerdict({ counts: { fixed: { errors: 2, warnings: 0, infos: 0 }, new: zero, changed: zero } }),
+    '2 problems fixed, no new problems.'
+  )
+})
+
+test('renderDiffHtml: omits zero changed/unchanged/not-rechecked summary rows, keeps fixed and new', () => {
+  const clean = buildReport({ pages: [page('https://a.test/', [])], site: [], now: NOW })
+  const out = renderDiffHtml(buildDiff(clean, clean, { now: NOW }))
+  assert.match(out, /<strong>0 problems<\/strong> fixed/)
+  assert.match(out, /<strong>0 problems<\/strong> new/)
+  assert.doesNotMatch(out, /0 problems<\/strong> changed/)
+  assert.doesNotMatch(out, /0 problems<\/strong> unchanged/)
+  assert.doesNotMatch(out, /0 problems<\/strong> not re-checked/)
+})
+
+test('renderDiffHtml: Not re-checked groups by issue type and uses plain customer sentences', () => {
+  const p1 = 'https://a.test/1'
+  const p2 = 'https://a.test/2'
+  const broken = Array.from({ length: 8 }, (_, i) => ({
+    ...issue('broken-link', 'warning', { id: `bl-${i}`, context: `https://a.test/dead-${i} (HTTP 404)` }),
+    url: undefined,
+    urls: i < 4 ? [p1] : [p1, p2]
+  }))
+  const orphan = {
+    ...issue('orphan-page', 'info', { id: 'orph-1', context: '1 of 2 sitemap pages' }),
+    url: undefined,
+    urls: [p2]
+  }
+  const before = buildReport({ pages: [page(p1, []), page(p2, [])], site: [...broken, orphan], now: NOW })
+  const after = buildReport({
+    pages: [page(p1, []), page(p2, [])],
+    site: [],
+    coverage: {
+      tool: { name: 'pageaudit', version: '2.0.0' },
+      settings: {
+        limit: 1,
+        concurrency: 3,
+        delay: 0,
+        sitemaps: ['https://a.test/sitemap.xml'],
+        lighthouse: false,
+        lighthousePages: 0,
+        lighthouseRuns: null,
+        lighthouseDevice: null,
+        checkLinks: true
+      },
+      urls: { found: 2, audited: 1 },
+      links: { checked: 10, unchecked: 3, complete: false },
+      notRun: [{ check: 'orphan-page', reason: 'only 1 of 2 URLs were audited' }]
+    },
+    now: NOW
+  })
+  const out = renderDiffHtml(buildDiff(before, after, { now: NOW }))
+  assert.match(out, /Not every link was checked in the newer audit \(8 problems\)/)
+  assert.match(out, /Orphan pages were not looked for: only 1 of 2 URLs were audited \(1 problem\)/)
+  assert.doesNotMatch(out, /links not checked \(/)
+  assert.equal(out.match(new RegExp(ADVICE['broken-link'].title, 'g')).length, 1)
+  assert.match(out, /8 problems on 2 pages/)
+  assert.equal(out.match(/https:\/\/a\.test\/1/g).length, 2) // href + link text, once (not 8 times)
+})
+
+test('renderDiffHtml: distinct customer sentences for every not-rechecked reason, orphan prefix only for orphan-page', () => {
+  const p1 = 'https://a.test/1'
+  const p2 = 'https://a.test/2'
+  const before = buildReport({
+    pages: [
+      page(p1, [issue('missing-alt', 'error', { id: 'alt-1' })]),
+      page(p2, [issue('lcp-slow', 'warning', { id: 'lcp-1' })], { lighthouse })
+    ],
+    site: [{ ...issue('broken-link', 'warning', { id: 'bl-1' }), url: undefined, urls: [p1] }],
+    now: NOW
+  })
+  const after = buildReport({
+    pages: [page(p1, [], { facts: null }), page(p2, [])],
+    site: [],
+    now: NOW
+  })
+  const diff = buildDiff(before, after, { now: NOW })
+  // Also verify an unknown reason on a non-orphan issue does not get the orphan-page prefix.
+  diff.notRechecked.push({ issue: issue('missing-h1', 'warning', { id: 'u-1' }), reason: 'custom check skipped' })
+  const out = renderDiffHtml(diff)
+  assert.match(out, /Links were not checked in the newer audit \(1 problem\)/)
+  assert.match(
+    out,
+    /These pages could not be checked in the newer audit \(they did not load or returned an error\) \(1 problem\)/
+  )
+  assert.match(out, /Lighthouse did not run on these pages in the newer audit \(1 problem\)/)
+  assert.match(out, /custom check skipped \(1 problem\)/)
+  assert.doesNotMatch(out, /Orphan pages were not looked for: custom check skipped/)
 })

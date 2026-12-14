@@ -1,14 +1,20 @@
 // runDiff(): compares two saved JSON reports from the command line.
 import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
+import { loadLogo } from './cli.js'
 import { buildDiff } from './diff.js'
 import { formatDiff } from './diff-terminal.js'
-import { parseFailOn, requireValues } from './options.js'
+import { DEFAULT_DIFF_TITLE, renderDiffHtml } from './html/diff.js'
+import { checkBranding, parseFailOn, requireValues } from './options.js'
 import { reportPathProblems, writeReportFile } from './output.js'
 import { SCHEMA_VERSION } from './report.js'
 
 const DIFF_OPTIONS = {
   out: { type: 'string' },
+  html: { type: 'string' },
+  title: { type: 'string' },
+  client: { type: 'string' },
+  logo: { type: 'string' },
   'fail-on': { type: 'string' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }
@@ -25,17 +31,24 @@ issues, plus Lighthouse score changes. Sends no network requests.
 Options:
   --fail-on <level>    exit 1 on any new "error" (default) or on any new "warning" or error
   --out <path>         also write the JSON diff to a file
+  --html <path>        also write a "What changed" report as one self-contained HTML file
+  --title <text>       report title in the HTML report (default "${DEFAULT_DIFF_TITLE}")
+  --client <name>      client name shown in the HTML report
+  --logo <file>        logo for the HTML report (png, jpg, gif, webp or svg, at most 512 KB)
   --json               print the diff as JSON (default when stdout is not a TTY)
   -h, --help           show this help`
 
 export function parseDiffOptions(argv) {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: DIFF_OPTIONS })
-  requireValues(values, ['out'])
+  requireValues(values, ['out', 'html', 'title', 'client', 'logo'])
   const failOn = parseFailOn(values)
+  checkBranding(values)
   return {
     help: values.help,
     files: positionals,
     out: values.out,
+    html: values.html,
+    branding: { title: values.title, client: values.client, logo: values.logo },
     failOn,
     json: values.json
   }
@@ -142,16 +155,28 @@ async function readReport(path) {
 }
 
 function diffPathsUsable(options) {
-  const problems = reportPathProblems([['--out', options.out]])
+  const problems = reportPathProblems([
+    ['--out', options.out],
+    ['--html', options.html]
+  ])
   if (problems.length) console.error(problems.join('\n'))
   return problems.length === 0
 }
 
-async function writeDiffFiles(options, diff) {
-  if (!options.out) return true
-  const failure = await writeReportFile(options.out, `${JSON.stringify(diff, null, 2)}\n`)
-  console.error(failure ?? `JSON diff written to ${options.out}`)
-  return !failure
+async function writeDiffFiles(options, diff, logo) {
+  const files = []
+  if (options.out) files.push(['JSON diff', options.out, `${JSON.stringify(diff, null, 2)}\n`])
+  if (options.html) {
+    const { title, client } = options.branding
+    files.push(['HTML diff', options.html, renderDiffHtml(diff, { title, client, logo })])
+  }
+  let ok = true
+  for (const [label, path, text] of files) {
+    const failure = await writeReportFile(path, text)
+    console.error(failure ?? `${label} written to ${path}`)
+    ok &&= !failure
+  }
+  return ok
 }
 
 // Entry point for `pageaudit diff`. Returns 0, 1 (new issues at --fail-on level) or 2 (usage/input/output error).
@@ -172,6 +197,8 @@ export async function runDiff(argv) {
     return 2
   }
   if (!diffPathsUsable(options)) return 2
+  const logo = await loadLogo(options.branding.logo)
+  if (logo === undefined) return 2
 
   const [beforePath, afterPath] = options.files
   let before
@@ -186,7 +213,7 @@ export async function runDiff(argv) {
   const diff = buildDiff(before, after, { beforePath, afterPath })
   const json = options.json ?? !process.stdout.isTTY
   console.log(json ? JSON.stringify(diff, null, 2) : formatDiff(diff, process.stdout.columns))
-  if (!(await writeDiffFiles(options, diff))) return 2
+  if (!(await writeDiffFiles(options, diff, logo))) return 2
 
   const { errors, warnings } = diff.counts.new
   return errors > 0 || (options.failOn === 'warning' && warnings > 0) ? 1 : 0

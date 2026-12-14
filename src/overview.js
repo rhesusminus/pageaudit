@@ -1,11 +1,16 @@
 // Views over a finished report: issues grouped by type, page health, average scores.
 import { compareSeverity, countSeverities, worseSeverity } from './severity.js'
 
-// One entry per issue type across the whole report, so a problem that shows up on forty
-// pages is one line to fix, not forty. Page issues and site-wide issues share the list.
-export function groupIssues(report) {
+const issueHit = (issue, urls) => {
+  const { context, message, selector, html, parentHtml, actual, expected } = issue
+  return { urls, context, message, selector, html, parentHtml, actual, expected }
+}
+
+// One entry per issue type across a flat list of page and site issues, worst first and then on most pages.
+export function groupIssueList(issues, toHit = issueHit) {
   const groups = new Map()
-  const add = (issue, urls) => {
+  for (const issue of issues) {
+    const urls = 'urls' in issue ? issue.urls : [issue.url]
     const group = groups.get(issue.type) ?? {
       type: issue.type,
       severity: issue.severity,
@@ -14,18 +19,23 @@ export function groupIssues(report) {
       hits: []
     }
     group.severity = worseSeverity(group.severity, issue.severity)
-    const { context, message, selector, html, parentHtml, actual, expected } = issue
-    group.hits.push({ urls, context, message, selector, html, parentHtml, actual, expected })
+    group.hits.push(toHit(issue, urls))
     groups.set(issue.type, group)
   }
-  for (const page of report.pages) for (const issue of page.issues) add(issue, [page.url])
-  for (const issue of report.site) add(issue, issue.urls)
   return [...groups.values()]
     .map((group) => ({ ...group, urls: [...new Set(group.hits.flatMap((hit) => hit.urls))] }))
     .sort(
       (a, b) => compareSeverity(a.severity, b.severity) || b.urls.length - a.urls.length || a.type.localeCompare(b.type)
     )
 }
+
+// One entry per issue type across the whole report, so a problem that shows up on forty
+// pages is one line to fix, not forty. Page issues and site-wide issues share the list.
+export const groupIssues = (report) =>
+  groupIssueList([
+    ...report.pages.flatMap((page) => page.issues.map((issue) => ({ ...issue, url: issue.url ?? page.url }))),
+    ...report.site
+  ])
 
 // Each page with the site-wide issues it is part of (duplicate titles and the like) added
 // to its own, so a page is never called clean while a site-wide problem lists it. The issues are indexed by URL
