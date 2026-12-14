@@ -68,6 +68,12 @@ const TARGET_RULES = {
   }
 }
 
+// All issue types produced by --check-links, including orphan pages.
+export const LINK_ISSUE_TYPES = new Set([...Object.keys(TARGET_RULES), 'orphan-page'])
+
+// Site link issue types that occur at most once per report, so a diff pairs them on type alone.
+export const SINGLETON_LINK_ISSUE_TYPES = new Set(['orphan-page'])
+
 // One issue per link target that is broken, unreachable or redirects, listing the audited pages that link to it.
 // Targets without an outcome were not checked.
 function targetIssues(pages, outcomes) {

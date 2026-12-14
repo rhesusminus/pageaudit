@@ -3,7 +3,12 @@ import { test } from 'node:test'
 import { ADVICE } from '../src/advice.js'
 import { issueId } from '../src/issue-id.js'
 import { lighthouseFailed } from '../src/lighthouse.js'
-import { lighthouseIssueId, lighthouseIssues } from '../src/lighthouse-issues.js'
+import {
+  LIGHTHOUSE_ISSUE_TYPES,
+  lighthouseIssueDevice,
+  lighthouseIssueId,
+  lighthouseIssues
+} from '../src/lighthouse-issues.js'
 
 const summary = (metrics = {}, scores = {}, extra = {}) => ({
   scores: { performance: 100, accessibility: 100, 'best-practices': 100, seo: 100, ...scores },
@@ -131,4 +136,25 @@ test('lighthouseIssueId: mobile ids have no device part, and every desktop issue
   const [lcp] = lighthouseIssues(URL_, summary({ lcp: 5000 }), 'desktop')
   assert.equal(lcp.id, lighthouseIssueId(URL_, 'lcp-slow', 'desktop'))
   assert.equal(lighthouseFailed(URL_, 'boom', 'desktop').id, lighthouseIssueId(URL_, 'lighthouse-failed', 'desktop'))
+})
+
+test('LIGHTHOUSE_ISSUE_TYPES: lists every metric, score and failure type', () => {
+  assert.deepEqual([...LIGHTHOUSE_ISSUE_TYPES].toSorted(), [
+    'cls-high',
+    'lcp-slow',
+    'lighthouse-failed',
+    'score-low-accessibility',
+    'score-low-best-practices',
+    'score-low-performance',
+    'score-low-seo',
+    'tbt-high'
+  ])
+})
+
+test('lighthouseIssueDevice: tells mobile and desktop issues apart, including lighthouse-failed', () => {
+  const data = summary({ lcp: 5000, cls: 0.3, tbt: 700 }, { performance: 40, seo: 40 })
+  for (const issue of lighthouseIssues(URL_, data, 'mobile')) assert.equal(lighthouseIssueDevice(issue), 'mobile')
+  for (const issue of lighthouseIssues(URL_, data, 'desktop')) assert.equal(lighthouseIssueDevice(issue), 'desktop')
+  assert.equal(lighthouseIssueDevice(lighthouseFailed(URL_, 'boom', 'mobile')), 'mobile')
+  assert.equal(lighthouseIssueDevice(lighthouseFailed(URL_, 'boom', 'desktop')), 'desktop')
 })

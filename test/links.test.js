@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { internalLinks } from '../src/checks/page/index.js'
-import { checkLinks } from '../src/checks/site/links.js'
+import { checkLinks, LINK_ISSUE_TYPES, SINGLETON_LINK_ISSUE_TYPES } from '../src/checks/site/links.js'
 import { hostThrottle } from '../src/concurrency.js'
 import { checkLinkTargets, linksComplete, linkTargets } from '../src/links.js'
 import { parse } from '../src/parse.js'
@@ -401,4 +401,15 @@ test('linksComplete: only when nothing was left unchecked and every destination 
     ])
     assert.equal(linksComplete({ outcomes, unchecked: 0, unread: 0 }), false, JSON.stringify(unknown))
   }
+})
+
+test('LINK_ISSUE_TYPES: lists every target rule and orphan-page', () => {
+  assert.deepEqual([...LINK_ISSUE_TYPES].toSorted(), [
+    'broken-link',
+    'link-target-unreachable',
+    'link-to-non-canonical',
+    'link-to-redirect',
+    'orphan-page'
+  ])
+  assert.deepEqual([...SINGLETON_LINK_ISSUE_TYPES], ['orphan-page'])
 })
