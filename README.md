@@ -8,7 +8,7 @@ Run it with no arguments for an interactive setup, or pass options for scripts a
 
 ## Usage
 
-Requires Node 24 (see `.nvmrc`).
+Requires Node 26 (see `.nvmrc`).
 
 ```sh
 npm install
