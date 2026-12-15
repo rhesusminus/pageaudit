@@ -117,25 +117,37 @@ function pageNotRecheckedReason(issue, otherByKey) {
 
 const hasSitemaps = (coverage) => (coverage?.settings?.sitemaps?.length ?? 0) > 0
 
+// Site-issue page check: for `before` (could it be fixed?), every audited page must have been checked in `after`;
+// for `after` (is it new?), at least one audited page must have been checked in `before`.
+function sitePagesReason(auditedUrls, otherByKey, requireAll) {
+  if (!auditedUrls.length) return null
+  if (requireAll) {
+    if (auditedUrls.some((url) => !otherByKey.has(pageKey(url)))) return NOT_RECHECKED_REASONS.pageNotAudited
+    if (auditedUrls.some((url) => otherByKey.get(pageKey(url))?.facts === null)) {
+      return NOT_RECHECKED_REASONS.pageChecksDidNotRun
+    }
+    return null
+  }
+  const pages = auditedUrls.map((url) => otherByKey.get(pageKey(url)))
+  if (pages.some((page) => page && page.facts !== null)) return null
+  return pages.every((page) => !page) ? NOT_RECHECKED_REASONS.pageNotAudited : NOT_RECHECKED_REASONS.pageChecksDidNotRun
+}
+
 // Why an unmatched site issue from one report was not checked in the other, or null when it was.
-function siteNotRecheckedReason(issue, ownByKey, otherByKey, ownCoverage, otherCoverage) {
-  if (issue.source === SOURCES.sitemaps && hasSitemaps(ownCoverage) !== hasSitemaps(otherCoverage)) {
+function siteNotRecheckedReason(issue, own, other, requireAllPages) {
+  if (issue.source === SOURCES.sitemaps && hasSitemaps(own.coverage) !== hasSitemaps(other.coverage)) {
     return NOT_RECHECKED_REASONS.sitemapSettingChanged
   }
   if (LINK_ISSUE_TYPES.has(issue.type)) {
-    if (!otherCoverage?.settings?.checkLinks) return NOT_RECHECKED_REASONS.linksNotChecked
+    if (!other.coverage?.settings?.checkLinks) return NOT_RECHECKED_REASONS.linksNotChecked
     if (issue.type === 'orphan-page') {
-      const entry = otherCoverage.notRun?.find((item) => item.check === 'orphan-page')
+      const entry = other.coverage.notRun?.find((item) => item.check === 'orphan-page')
       if (entry) return entry.reason
     }
-    if ((otherCoverage.links?.unchecked ?? 0) > 0) return NOT_RECHECKED_REASONS.notEveryLinkChecked
+    if ((other.coverage.links?.unchecked ?? 0) > 0) return NOT_RECHECKED_REASONS.notEveryLinkChecked
   }
-  const auditedUrls = issue.urls.filter((url) => ownByKey.has(pageKey(url)))
-  if (auditedUrls.some((url) => !otherByKey.has(pageKey(url)))) return NOT_RECHECKED_REASONS.pageNotAudited
-  if (auditedUrls.some((url) => otherByKey.get(pageKey(url))?.facts === null)) {
-    return NOT_RECHECKED_REASONS.pageChecksDidNotRun
-  }
-  return null
+  const auditedUrls = issue.urls.filter((url) => own.byKey.has(pageKey(url)))
+  return sitePagesReason(auditedUrls, other.byKey, requireAllPages)
 }
 
 // True when a matched pair changed severity or wording (or context/pages for a singleton site issue like orphan-page).
@@ -173,14 +185,23 @@ function classifyLeftOver(issues, reasonFor) {
 }
 
 // Splits one report's unmatched page and site issues into real changes vs checks the other report did not run.
-function splitUnmatched(pageIssues, siteIssues, own, other) {
+function splitUnmatched(pageIssues, siteIssues, own, other, requireAllSitePages) {
   const page = classifyLeftOver(pageIssues, (issue) => pageNotRecheckedReason(issue, other.byKey))
-  const site = classifyLeftOver(siteIssues, (issue) =>
-    siteNotRecheckedReason(issue, own.byKey, other.byKey, own.coverage, other.coverage)
-  )
+  const site = classifyLeftOver(siteIssues, (issue) => siteNotRecheckedReason(issue, own, other, requireAllSitePages))
   return {
     compared: [...page.compared, ...site.compared],
     skipped: [...page.skipped, ...site.skipped]
+  }
+}
+
+function classifyUnmatched(pageMatch, siteMatch, beforeSide, afterSide) {
+  const before = splitUnmatched(pageMatch.leftBefore, siteMatch.leftBefore, beforeSide, afterSide, true)
+  const after = splitUnmatched(pageMatch.leftAfter, siteMatch.leftAfter, afterSide, beforeSide, false)
+  return {
+    fixed: before.compared,
+    added: after.compared,
+    notRechecked: before.skipped,
+    notCheckedBefore: after.skipped
   }
 }
 
@@ -262,19 +283,11 @@ export function buildDiff(before, after, { beforePath = null, afterPath = null, 
   const siteMatch = matchIssues(before.site, after.site, siteFallbackKey)
 
   const { changed, unchanged, moved } = classifyPairs([...pageMatch.pairs, ...siteMatch.pairs])
-  const beforeSide = { byKey: beforeByKey, coverage: before.coverage }
-  const afterSide = { byKey: afterByKey, coverage: after.coverage }
-  const { compared: fixed, skipped: notRechecked } = splitUnmatched(
-    pageMatch.leftBefore,
-    siteMatch.leftBefore,
-    beforeSide,
-    afterSide
-  )
-  const { compared: added, skipped: notCheckedBefore } = splitUnmatched(
-    pageMatch.leftAfter,
-    siteMatch.leftAfter,
-    afterSide,
-    beforeSide
+  const { fixed, added, notRechecked, notCheckedBefore } = classifyUnmatched(
+    pageMatch,
+    siteMatch,
+    { byKey: beforeByKey, coverage: before.coverage },
+    { byKey: afterByKey, coverage: after.coverage }
   )
 
   return {

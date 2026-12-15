@@ -578,3 +578,47 @@ test('diff: average scores cover only pages present in both reports', async () =
   assert.equal(reverse.scores.average.delta.performance, 0)
   assert.equal(reverse.scores.desktopAverage.delta.performance, 0)
 })
+
+test('diff: new site issue with a shared page goes to new, while one on only added pages goes to notCheckedBefore', async () => {
+  const html = (url, title) =>
+    GOOD_HTML.replace('https://a.test/page', url).replace('Gentle Shampoo - Example Store', title)
+  const pA = await auditHtmlPage('https://a.test/a', html('https://a.test/a', 'Home'))
+  const pB = await auditHtmlPage('https://a.test/b', html('https://a.test/b', 'About'))
+  const pC = await auditHtmlPage('https://a.test/c', html('https://a.test/c', 'New title'))
+  const pD = await auditHtmlPage('https://a.test/d', html('https://a.test/d', 'New title'))
+  const pEDown = await auditHtmlPage('https://a.test/e', '', { status: 500 })
+  const pE = await auditHtmlPage('https://a.test/e', html('https://a.test/e', 'Recovered'))
+  const outcomes = new Map([
+    ['https://a.test/dead', { status: 404, finalUrl: 'https://a.test/dead', redirects: [] }],
+    ['https://a.test/dead2', { status: 404, finalUrl: 'https://a.test/dead2', redirects: [] }]
+  ])
+  const before = buildReport({ pages: [pA, pB, pEDown], site: [], coverage: withCoverage({ checkLinks: true }) })
+  const missingHsts = checkSite([pA, pB, pC]).find((issue) => issue.type === 'missing-hsts')
+  const dupTitleAddedOnly = checkSite([pC, pD]).find((issue) => issue.type === 'duplicate-title')
+  const after = buildReport({
+    pages: [pA, pB, pC, pD, pE],
+    site: [
+      missingHsts,
+      dupTitleAddedOnly,
+      ...checkLinks(
+        [
+          { ...pA, links: ['https://a.test/dead'] },
+          { ...pC, links: ['https://a.test/dead'] },
+          { ...pE, links: ['https://a.test/dead2'] }
+        ],
+        outcomes
+      )
+    ],
+    coverage: withCoverage({ checkLinks: true })
+  })
+
+  const diff = buildDiff(before, after)
+  assert.deepEqual(diff.new.map((issue) => issue.type).toSorted(), ['broken-link', 'missing-hsts'])
+  assert.deepEqual(
+    diff.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
+    [
+      ['duplicate-title', 'page not audited'],
+      ['broken-link', 'page checks did not run']
+    ]
+  )
+})
