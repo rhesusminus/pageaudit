@@ -203,8 +203,8 @@ function averageComparison(beforePages, afterPages, key) {
   return b && a ? compareScores(b.scores, a.scores) : null
 }
 
-// Site averages and paired per-page Lighthouse score comparisons for mobile and desktop.
-function diffScores(before, after, afterByKey) {
+// Site averages (over pages present in both reports) and paired per-page Lighthouse score comparisons.
+function diffScores(before, after, beforeByKey, afterByKey) {
   const pages = []
   for (const beforePage of before.pages) {
     const afterPage = afterByKey.get(pageKey(beforePage.url))
@@ -225,9 +225,11 @@ function diffScores(before, after, afterByKey) {
       })
     }
   }
+  const sharedBefore = before.pages.filter((page) => afterByKey.has(pageKey(page.url)))
+  const sharedAfter = after.pages.filter((page) => beforeByKey.has(pageKey(page.url)))
   return {
-    average: averageComparison(before.pages, after.pages, 'lighthouse'),
-    desktopAverage: averageComparison(before.pages, after.pages, 'lighthouseDesktop'),
+    average: averageComparison(sharedBefore, sharedAfter, 'lighthouse'),
+    desktopAverage: averageComparison(sharedBefore, sharedAfter, 'lighthouseDesktop'),
     pages
   }
 }
@@ -291,7 +293,7 @@ export function buildDiff(before, after, { beforePath = null, afterPath = null, 
     moved,
     notRechecked,
     notCheckedBefore,
-    scores: diffScores(before, after, afterByKey),
+    scores: diffScores(before, after, beforeByKey, afterByKey),
     rules: reportRules([...fixed, ...added, ...changed.map((entry) => entry.after)])
   }
 }

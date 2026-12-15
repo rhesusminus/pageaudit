@@ -556,3 +556,25 @@ test('diff: sitemap issues are not compared when --sitemap changed between repor
     [['sitemap-url-noindex', 'sitemap setting changed']]
   )
 })
+
+test('diff: average scores cover only pages present in both reports', async () => {
+  const home = await auditHtmlPage('https://a.test/', GOOD_HTML.replace('https://a.test/page', 'https://a.test/'))
+  home.lighthouse = lhSummary({ performance: 90 })
+  home.lighthouseDesktop = lhSummary({ performance: 95 })
+  const blog = await auditHtmlPage(
+    'https://a.test/blog',
+    GOOD_HTML.replace('https://a.test/page', 'https://a.test/blog')
+  )
+  blog.lighthouse = lhSummary({ performance: 50 })
+  blog.lighthouseDesktop = lhSummary({ performance: 55 })
+
+  const diff = buildDiff(buildReport({ pages: [home, blog], site: [] }), buildReport({ pages: [home], site: [] }))
+  assert.equal(diff.scores.average.before.performance, 90)
+  assert.equal(diff.scores.average.after.performance, 90)
+  assert.equal(diff.scores.average.delta.performance, 0)
+  assert.equal(diff.scores.desktopAverage.delta.performance, 0)
+
+  const reverse = buildDiff(buildReport({ pages: [home], site: [] }), buildReport({ pages: [home, blog], site: [] }))
+  assert.equal(reverse.scores.average.delta.performance, 0)
+  assert.equal(reverse.scores.desktopAverage.delta.performance, 0)
+})
