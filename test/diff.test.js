@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkSite } from '../src/checks/site/index.js'
 import { checkLinks } from '../src/checks/site/links.js'
+import { checkSitemapDeclared, checkSitemapEntries } from '../src/checks/site/sitemap.js'
 import { buildDiff, DIFF_VERSION } from '../src/diff.js'
 import { lighthouseFailed } from '../src/lighthouse.js'
 import { lighthouseIssues } from '../src/lighthouse-issues.js'
@@ -82,6 +83,7 @@ test('diff: the same report twice leaves every issue unchanged', async () => {
   assert.deepEqual(diff.changed, [])
   assert.deepEqual(diff.moved, [])
   assert.deepEqual(diff.notRechecked, [])
+  assert.deepEqual(diff.notCheckedBefore, [])
   assert.deepEqual(diff.pages, { added: [], removed: [] })
   assert.deepEqual(diff.counts.unchanged, { errors: 1, warnings: 1, infos: 0 })
   assert.deepEqual(diff.rules, {})
@@ -287,9 +289,13 @@ test('diff: mobile and desktop Lighthouse issues are kept apart by device', asyn
       ['score-low-seo', 'Lighthouse did not run']
     ]
   )
+  assert.deepEqual(diff.new, [])
   assert.deepEqual(
-    diff.new.map((i) => i.type),
-    ['lcp-slow', 'score-low-performance']
+    diff.notCheckedBefore.map((n) => [n.issue.type, n.reason]),
+    [
+      ['lcp-slow', 'Lighthouse did not run'],
+      ['score-low-performance', 'Lighthouse did not run']
+    ]
   )
   assert.equal(diff.scores.average, null)
   assert.equal(diff.scores.desktopAverage, null)
@@ -338,6 +344,7 @@ test('diff: empty reports and reports with no pages in common', async () => {
   assert.deepEqual(emptyDiff.new, [])
   assert.deepEqual(emptyDiff.changed, [])
   assert.deepEqual(emptyDiff.notRechecked, [])
+  assert.deepEqual(emptyDiff.notCheckedBefore, [])
   assert.deepEqual(emptyDiff.scores, { average: null, desktopAverage: null, pages: [] })
 
   const pA = await auditHtmlPage('https://a.test/one', GOOD_HTML.replace('<h1>Gentle Shampoo</h1>', ''))
@@ -345,10 +352,12 @@ test('diff: empty reports and reports with no pages in common', async () => {
   const disjoint = buildDiff(buildReport({ pages: [pA], site: [] }), buildReport({ pages: [pB], site: [] }))
   assert.deepEqual(disjoint.pages, { added: ['https://a.test/two'], removed: ['https://a.test/one'] })
   assert.deepEqual(disjoint.fixed, [])
+  assert.deepEqual(disjoint.new, [])
   assert.equal(disjoint.notRechecked.length, 1)
   assert.equal(disjoint.notRechecked[0].reason, 'page not audited')
-  assert.equal(disjoint.new.length, 1)
-  assert.equal(disjoint.new[0].url, 'https://a.test/two')
+  assert.equal(disjoint.notCheckedBefore.length, 1)
+  assert.equal(disjoint.notCheckedBefore[0].reason, 'page not audited')
+  assert.equal(disjoint.notCheckedBefore[0].issue.url, 'https://a.test/two')
 })
 
 test('diff: inserting a new failing element first reports the new element and matches shifted old ones', async () => {
@@ -444,6 +453,206 @@ test('diff: gone link issues are not re-checked when after hit the link check ca
   assert.deepEqual(diff.fixed, [])
   assert.deepEqual(
     diff.notRechecked.map(({ issue, reason }) => [issue.type, reason]),
+    [['broken-link', 'not every link checked']]
+  )
+})
+
+test('diff: an added page issue goes to notCheckedBefore with page not audited and counts.new stays 0', async () => {
+  const bad = (url) =>
+    GOOD_HTML.replace('https://a.test/page', url).replace(
+      '<img src="/a.jpg" alt="Bottle" width="100" height="100">',
+      '<img src="/a.jpg" width="100" height="100">'
+    )
+  const pageA = await auditHtmlPage('https://a.test/a', bad('https://a.test/a'))
+  const pageB = await auditHtmlPage('https://a.test/b', bad('https://a.test/b'))
+  const before = buildReport({ pages: [pageA], site: [] })
+  const after = buildReport({ pages: [pageA, pageB], site: [] })
+
+  const diff = buildDiff(before, after)
+  assert.deepEqual(diff.new, [])
+  assert.deepEqual(diff.counts.new, { errors: 0, warnings: 0, infos: 0 })
+  assert.deepEqual(
+    diff.notCheckedBefore.map(({ issue, reason }) => [issue.url, issue.type, reason]),
+    [['https://a.test/b', 'missing-alt', 'page not audited']]
+  )
+  assert.deepEqual(diff.counts.notCheckedBefore, { errors: 1, warnings: 0, infos: 0 })
+  assert.deepEqual(diff.rules, {})
+})
+
+test('diff: facts null, no Lighthouse and no links in before send after issues to notCheckedBefore', async () => {
+  const badImg = GOOD_HTML.replace('<img src="/a.jpg" alt="Bottle" width="100" height="100">', '<img src="/a.jpg">')
+  const before = buildReport({
+    pages: [
+      await auditHtmlPage('https://a.test/down', '', { status: 500 }),
+      await auditHtmlPage('https://a.test/lh', GOOD_HTML)
+    ],
+    site: [],
+    coverage: withCoverage({ checkLinks: false })
+  })
+
+  const pDownAfter = await auditHtmlPage('https://a.test/down', badImg)
+  const pLhAfter = await auditHtmlPage('https://a.test/lh', GOOD_HTML)
+  pLhAfter.lighthouse = lhSummary({ performance: 40 }, { lcp: 5000 })
+  pLhAfter.issues.push(...lighthouseIssues(pLhAfter.url, pLhAfter.lighthouse, 'mobile'))
+  const outcomes = new Map([
+    ['https://a.test/broken', { status: 404, finalUrl: 'https://a.test/broken', redirects: [] }]
+  ])
+  const after = buildReport({
+    pages: [pDownAfter, pLhAfter],
+    site: checkLinks([{ ...pLhAfter, links: ['https://a.test/broken'] }], outcomes),
+    coverage: withCoverage({ checkLinks: true, lighthouse: true })
+  })
+
+  const diff = buildDiff(before, after)
+  assert.deepEqual(diff.new, [])
+  assert.deepEqual(diff.counts.new, { errors: 0, warnings: 0, infos: 0 })
+  const reasons = new Map(
+    diff.notCheckedBefore.map(({ issue, reason }) => [`${issue.url ?? 'site'}:${issue.type}`, reason])
+  )
+  assert.equal(reasons.get('https://a.test/down:missing-alt'), 'page checks did not run')
+  assert.equal(reasons.get('https://a.test/lh:lcp-slow'), 'Lighthouse did not run')
+  assert.equal(reasons.get('https://a.test/lh:score-low-performance'), 'Lighthouse did not run')
+  assert.equal(reasons.get('site:broken-link'), 'links not checked')
+})
+
+test('diff: sitemap issues are not compared when --sitemap changed between reports', async () => {
+  const noindexHtml = GOOD_HTML.replace('<head>', '<head><meta name="robots" content="noindex">')
+  const page = await auditHtmlPage('https://a.test/page', noindexHtml)
+  const listed = new Map([[page.url, [{ sitemap: 'https://a.test/sitemap.xml', url: page.url }]]])
+  const withSitemap = buildReport({
+    pages: [page],
+    site: checkSitemapEntries([page], listed),
+    coverage: withCoverage({ sitemaps: ['https://a.test/sitemap.xml'] })
+  })
+  const withoutSitemap = buildReport({
+    pages: [page],
+    site: await checkSitemapDeclared([page], {
+      load: async () => ({ status: 'ok', parser: { getSitemaps: () => [] } })
+    }),
+    coverage: withCoverage({ sitemaps: [] })
+  })
+
+  const dropped = buildDiff(withSitemap, withoutSitemap)
+  assert.deepEqual(dropped.fixed, [])
+  assert.deepEqual(dropped.new, [])
+  assert.deepEqual(
+    dropped.notRechecked.map(({ issue, reason }) => [issue.type, reason]),
+    [['sitemap-url-noindex', 'sitemap setting changed']]
+  )
+  assert.deepEqual(
+    dropped.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
+    [['no-sitemap-declared', 'sitemap setting changed']]
+  )
+
+  const added = buildDiff(withoutSitemap, withSitemap)
+  assert.deepEqual(added.fixed, [])
+  assert.deepEqual(added.new, [])
+  assert.deepEqual(
+    added.notRechecked.map(({ issue, reason }) => [issue.type, reason]),
+    [['no-sitemap-declared', 'sitemap setting changed']]
+  )
+  assert.deepEqual(
+    added.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
+    [['sitemap-url-noindex', 'sitemap setting changed']]
+  )
+})
+
+test('diff: average scores cover only pages present in both reports', async () => {
+  const home = await auditHtmlPage('https://a.test/', GOOD_HTML.replace('https://a.test/page', 'https://a.test/'))
+  home.lighthouse = lhSummary({ performance: 90 })
+  home.lighthouseDesktop = lhSummary({ performance: 95 })
+  const blog = await auditHtmlPage(
+    'https://a.test/blog',
+    GOOD_HTML.replace('https://a.test/page', 'https://a.test/blog')
+  )
+  blog.lighthouse = lhSummary({ performance: 50 })
+  blog.lighthouseDesktop = lhSummary({ performance: 55 })
+
+  const diff = buildDiff(buildReport({ pages: [home, blog], site: [] }), buildReport({ pages: [home], site: [] }))
+  assert.equal(diff.scores.average.before.performance, 90)
+  assert.equal(diff.scores.average.after.performance, 90)
+  assert.equal(diff.scores.average.delta.performance, 0)
+  assert.equal(diff.scores.desktopAverage.delta.performance, 0)
+
+  const reverse = buildDiff(buildReport({ pages: [home], site: [] }), buildReport({ pages: [home, blog], site: [] }))
+  assert.equal(reverse.scores.average.delta.performance, 0)
+  assert.equal(reverse.scores.desktopAverage.delta.performance, 0)
+
+  // Shared page present in both reports, but Lighthouse ran on it only in before.
+  const blogNoLh = { ...blog, lighthouse: undefined }
+  const partial = buildDiff(
+    buildReport({ pages: [home, blog], site: [] }),
+    buildReport({ pages: [home, blogNoLh], site: [] })
+  )
+  assert.equal(partial.scores.average.before.performance, 90)
+  assert.equal(partial.scores.average.after.performance, 90)
+  assert.equal(partial.scores.average.delta.performance, 0)
+  assert.equal(partial.scores.desktopAverage.before.performance, 75)
+  assert.equal(partial.scores.desktopAverage.delta.performance, 0)
+})
+
+test('diff: new site issue with a shared page goes to new, while one on only added pages goes to notCheckedBefore', async () => {
+  const html = (url, title) =>
+    GOOD_HTML.replace('https://a.test/page', url).replace('Gentle Shampoo - Example Store', title)
+  const pA = await auditHtmlPage('https://a.test/a', html('https://a.test/a', 'Home'))
+  const pB = await auditHtmlPage('https://a.test/b', html('https://a.test/b', 'About'))
+  const pC = await auditHtmlPage('https://a.test/c', html('https://a.test/c', 'New title'))
+  const pD = await auditHtmlPage('https://a.test/d', html('https://a.test/d', 'New title'))
+  const pEDown = await auditHtmlPage('https://a.test/e', '', { status: 500 })
+  const pE = await auditHtmlPage('https://a.test/e', html('https://a.test/e', 'Recovered'))
+  const outcomes = new Map([
+    ['https://a.test/dead', { status: 404, finalUrl: 'https://a.test/dead', redirects: [] }],
+    ['https://a.test/dead2', { status: 404, finalUrl: 'https://a.test/dead2', redirects: [] }]
+  ])
+  const before = buildReport({ pages: [pA, pB, pEDown], site: [], coverage: withCoverage({ checkLinks: true }) })
+  const missingHsts = checkSite([pA, pB, pC]).find((issue) => issue.type === 'missing-hsts')
+  const dupTitleAddedOnly = checkSite([pC, pD]).find((issue) => issue.type === 'duplicate-title')
+  const after = buildReport({
+    pages: [pA, pB, pC, pD, pE],
+    site: [
+      missingHsts,
+      dupTitleAddedOnly,
+      ...checkLinks(
+        [
+          { ...pA, links: ['https://a.test/dead'] },
+          { ...pC, links: ['https://a.test/dead'] },
+          { ...pE, links: ['https://a.test/dead2'] }
+        ],
+        outcomes
+      )
+    ],
+    coverage: withCoverage({ checkLinks: true })
+  })
+
+  const diff = buildDiff(before, after)
+  assert.deepEqual(diff.new.map((issue) => issue.type).toSorted(), ['broken-link', 'missing-hsts'])
+  assert.deepEqual(
+    diff.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
+    [
+      ['duplicate-title', 'page not audited'],
+      ['broken-link', 'page checks did not run']
+    ]
+  )
+})
+
+test('diff: new link issues go to notCheckedBefore when before hit the link check cap (unchecked > 0)', async () => {
+  const p1 = await auditHtmlPage('https://a.test/1', GOOD_HTML.replace('https://a.test/page', 'https://a.test/1'))
+  const outcomes = new Map([['https://a.test/dead', { status: 404, finalUrl: 'https://a.test/dead', redirects: [] }]])
+  const before = buildReport({
+    pages: [p1],
+    site: [],
+    coverage: { ...withCoverage({ checkLinks: true }), links: { checked: 500, unchecked: 12, complete: false } }
+  })
+  const after = buildReport({
+    pages: [p1],
+    site: checkLinks([{ ...p1, links: ['https://a.test/dead'] }], outcomes),
+    coverage: { ...withCoverage({ checkLinks: true }), links: { checked: 1, unchecked: 0, complete: true } }
+  })
+
+  const diff = buildDiff(before, after)
+  assert.deepEqual(diff.new, [])
+  assert.deepEqual(
+    diff.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
     [['broken-link', 'not every link checked']]
   )
 })

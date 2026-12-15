@@ -611,3 +611,21 @@ test('formatDiff: wrapped Not re-checked rows keep a 4-space indent on every con
     assert.ok(line.length <= 80, `exceeded 80 columns: ${line.length}`)
   }
 })
+
+test('formatDiff: shows not checked before in headline and section only when non-zero', () => {
+  const before = buildReport({ pages: [diffPage('https://a.test/p', [])], site: [] })
+  const after = buildReport({
+    pages: [
+      diffPage('https://a.test/p', []),
+      diffPage('https://a.test/added', [
+        diffIssue({ url: 'https://a.test/added', id: 'ncb-1', type: 'missing-h1', severity: 'warning' })
+      ])
+    ],
+    site: []
+  })
+  const plain = stripVTControlCharacters(formatDiff(buildDiff(before, after), 80))
+  assert.match(plain, /^0 fixed, 0 new, 0 changed, 0 not re-checked, 1 not checked before$/m)
+  assert.match(plain, /^Not checked before$/m)
+  assert.match(plain, /page not audited \(1 issue\)/)
+  assert.doesNotMatch(plain, /^Not re-checked$/m)
+})

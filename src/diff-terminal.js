@@ -12,19 +12,22 @@ const SCORE_COLUMNS = [
   ['seo', 'SEO']
 ]
 
-// One-line headline of fixed, new, changed and not re-checked totals.
+// One-line headline of fixed, new, changed and not-compared totals.
 function formatHeadline(counts) {
   const fixed = totalIssues(counts.fixed)
   const added = totalIssues(counts.new)
   const changed = totalIssues(counts.changed)
   const notRechecked = totalIssues(counts.notRechecked)
+  const notCheckedBefore = totalIssues(counts.notCheckedBefore)
   const newColor = counts.new.errors ? chalk.red : counts.new.warnings ? chalk.yellow : chalk.cyan
-  return [
+  const parts = [
     fixed ? chalk.green(`${fixed} fixed`) : '0 fixed',
     added ? newColor(`${added} new`) : '0 new',
     changed ? chalk.yellow(`${changed} changed`) : '0 changed',
     notRechecked ? chalk.dim(`${notRechecked} not re-checked`) : '0 not re-checked'
-  ].join(', ')
+  ]
+  if (notCheckedBefore) parts.push(chalk.dim(`${notCheckedBefore} not checked before`))
+  return parts.join(', ')
 }
 
 // Groups page issues by URL in report order, then prints site issues underneath.
@@ -92,10 +95,10 @@ function formatChangedSection(changed, columns) {
   return `\n${chalk.bold('Changed')}\n${table.toString()}`
 }
 
-function formatNotRecheckedSection(notRechecked, columns) {
-  if (!notRechecked.length) return ''
-  const out = [`\n${chalk.bold('Not re-checked')}`]
-  for (const [reason, issues] of groupNotRechecked(notRechecked)) {
+function formatNotRecheckedSection(title, entries, columns) {
+  if (!entries.length) return ''
+  const out = [`\n${chalk.bold(title)}`]
+  for (const [reason, issues] of groupNotRechecked(entries)) {
     out.push(indented(`${reason} (${plural(issues.length, 'issue')})`, columns))
     for (const issue of issues) {
       const where = 'urls' in issue ? issue.urls.join(', ') : issue.url
@@ -165,7 +168,8 @@ export function formatDiff(diff, columns) {
     formatIssueSection('New', diff.new, columns),
     formatIssueSection('Fixed', diff.fixed, columns),
     formatChangedSection(diff.changed, columns),
-    formatNotRecheckedSection(diff.notRechecked, columns),
+    formatNotRecheckedSection('Not re-checked', diff.notRechecked, columns),
+    formatNotRecheckedSection('Not checked before', diff.notCheckedBefore, columns),
     formatPagesSection(diff.pages, columns),
     formatScoresSection(diff.scores, columns)
   ]

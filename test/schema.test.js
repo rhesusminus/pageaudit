@@ -401,11 +401,12 @@ test('schema: diff outputs validate against diff.schema.json and reject extra fi
   const after = structuredClone(before)
   // Produce every diff bucket: removed page, added page, fixed issue, new issue, changed issue, moved id and scores.
   const removed = after.pages.pop()
+  const addedUrl = `${FIXTURE_HOST}/added-page`
   after.pages.push({
     ...removed,
-    url: `${FIXTURE_HOST}/added-page`,
-    finalUrl: `${FIXTURE_HOST}/added-page`,
-    issues: []
+    url: addedUrl,
+    finalUrl: addedUrl,
+    issues: removed.issues.map((item) => ({ ...item, id: `${item.id}-added`, url: addedUrl }))
   })
   const badPage = after.pages.find((p) => p.issues.length > 1)
   badPage.issues.shift()
@@ -425,6 +426,7 @@ test('schema: diff outputs validate against diff.schema.json and reject extra fi
   assert.ok(diff.changed.length > 0)
   assert.ok(diff.moved.length > 0)
   assert.ok(diff.notRechecked.length > 0)
+  assert.ok(diff.notCheckedBefore.length > 0)
   assert.ok(diff.scores.average && diff.scores.desktopAverage && diff.scores.pages.length > 0)
 
   const extra = structuredClone(diff)

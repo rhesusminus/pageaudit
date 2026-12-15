@@ -138,6 +138,19 @@ test('diff cli: exit 1 on new error, exit 1 on new warning only with --fail-on w
   // New warning -> 0 by default, 1 with --fail-on warning.
   assert.equal((await execDiff(t, [clean, withWarn, '--json'])).code, 0)
   assert.equal((await execDiff(t, [clean, withWarn, '--json', '--fail-on', 'warning'])).code, 1)
+  // Error only on an added page (not checked before) -> 0.
+  const withAddedErr = await writeJson(
+    dir,
+    'added-err.json',
+    buildReport({
+      pages: [
+        makePage('https://a.test/'),
+        makePage('https://a.test/new-page', [makeIssue('missing-title', 'error', 'https://a.test/new-page')])
+      ],
+      site: []
+    })
+  )
+  assert.equal((await execDiff(t, [clean, withAddedErr, '--json'])).code, 0)
 })
 
 test('diff cli: --json prints parseable diff and --out writes it to disk', async (t) => {
@@ -153,7 +166,7 @@ test('diff cli: --json prints parseable diff and --out writes it to disk', async
   const { code, stdout, stderr } = await execDiff(t, [before, after, '--json', '--out', outPath])
   assert.equal(code, 0)
   const parsed = JSON.parse(stdout)
-  assert.equal(parsed.diffVersion, 1)
+  assert.equal(parsed.diffVersion, 2)
   assert.equal(parsed.before.path, before)
   assert.equal(parsed.after.path, after)
   assert.equal(parsed.fixed.length, 1)

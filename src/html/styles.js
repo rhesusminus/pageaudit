@@ -55,7 +55,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .wrap { width: min(100% - 2 * clamp(1rem, 4vw, 2rem), 62rem); margin-inline: auto; }
-main.wrap { padding-block: 2.5rem 3rem; display: grid; gap: 3rem; }
+main.wrap { padding-block: 2.5rem 3rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; }
 a { color: var(--accent); text-underline-offset: 0.18em; }
 a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 h1, h2 { font-family: var(--serif); font-weight: 600; letter-spacing: -0.012em; margin: 0; }
@@ -214,7 +214,7 @@ pre code { margin: 0; display: inline; }
 .sources { display: grid; gap: 0.25rem; margin-top: 0.5rem; font-size: 0.875rem; overflow-wrap: anywhere; }
 .table-scroll { overflow-x: auto; margin-top: 0.75rem; }
 .diff-scores-table th, .diff-scores-table td { padding-inline: 0.5rem; white-space: nowrap; }
-.diff-scores-table th:first-child, .diff-scores-table td:first-child { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+.diff-scores-table th:first-child, .diff-scores-table td:first-child { padding-left: 0; min-width: 10rem; white-space: normal; overflow-wrap: anywhere; }
 .diff-scores-table th:not(:first-child), .diff-scores-table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .delta-up { color: var(--good); font-weight: 600; }
 .delta-down { color: var(--err); font-weight: 600; }
