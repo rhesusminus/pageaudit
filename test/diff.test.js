@@ -634,3 +634,25 @@ test('diff: new site issue with a shared page goes to new, while one on only add
     ]
   )
 })
+
+test('diff: new link issues go to notCheckedBefore when before hit the link check cap (unchecked > 0)', async () => {
+  const p1 = await auditHtmlPage('https://a.test/1', GOOD_HTML.replace('https://a.test/page', 'https://a.test/1'))
+  const outcomes = new Map([['https://a.test/dead', { status: 404, finalUrl: 'https://a.test/dead', redirects: [] }]])
+  const before = buildReport({
+    pages: [p1],
+    site: [],
+    coverage: { ...withCoverage({ checkLinks: true }), links: { checked: 500, unchecked: 12, complete: false } }
+  })
+  const after = buildReport({
+    pages: [p1],
+    site: checkLinks([{ ...p1, links: ['https://a.test/dead'] }], outcomes),
+    coverage: { ...withCoverage({ checkLinks: true }), links: { checked: 1, unchecked: 0, complete: true } }
+  })
+
+  const diff = buildDiff(before, after)
+  assert.deepEqual(diff.new, [])
+  assert.deepEqual(
+    diff.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
+    [['broken-link', 'not every link checked']]
+  )
+})
