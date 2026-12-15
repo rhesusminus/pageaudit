@@ -1,6 +1,6 @@
 # Comparing two reports (`pageaudit diff`)
 
-`pageaudit diff` compares two saved JSON reports (`before.json` and `after.json`) and lists which issues were fixed, which are new, which changed, which could not be re-checked and how Lighthouse scores moved. It reads only the two files and sends no network requests.
+`pageaudit diff` compares two saved JSON reports (`before.json` and `after.json`) and lists which issues were fixed, which are new, which changed, which could not be re-checked, which were not checked before and how Lighthouse scores moved. It reads only the two files and sends no network requests.
 
 ```sh
 node bin/pageaudit.js diff before.json after.json
@@ -25,8 +25,8 @@ node bin/pageaudit.js diff before.json after.json --html diff.html --client "Acm
 
 | Code | Meaning |
 | --- | --- |
-| 0 | No new issues at the `--fail-on` level (existing unchanged issues and score changes never fail the run). |
-| 1 | At least one new error, or at least one new warning with `--fail-on warning`. |
+| 0 | No `new` issues at the `--fail-on` level (existing unchanged issues, issues in `notCheckedBefore` and score changes never fail the run). |
+| 1 | At least one `new` error, or at least one `new` warning with `--fail-on warning`. Only `new` counts. |
 | 2 | Usage error, unreadable or invalid JSON report, unsupported `schemaVersion`, malformed `generatedAt`, `summary`, pages, issues, `coverage` or Lighthouse blocks, bad output path or unreadable `--logo`. |
 
 Lighthouse scores are lab data and vary between runs, so score moves are reported without affecting the exit code.
@@ -39,19 +39,29 @@ Lighthouse scores are lab data and vary between runs, so score moves are reporte
    - **Pass 2:** fallback key matches. This avoids false fixed/new pairs (and mispairing shifted elements) when an element inserted earlier shifts `nth-of-type` selectors, when a duplicate title gains a page, or when the orphan count changes.
    - **Pass 3:** `id` matches. This pairs the same element whose text changed, such as a `long-title`.
    Any matched pair whose `severity` or `message` differs (or whose count/pages changed for `orphan-page`) goes in `changed`; otherwise it counts as `unchanged`. Any id that shifted is recorded in `moved` as `{ beforeId, afterId }` (and on `changed` entries when changed).
-3. **Left over in `after`:** listed in `new`.
+3. **Left over in `after`:** listed in `new`, unless the check did not run in `before`, in which case it goes in `notCheckedBefore` with a `reason`:
+   - `page not audited` when the page (or a page listed by a site issue) is missing from `before`;
+   - `page checks did not run` when the `before` page (or any page listed by a site issue) has `facts: null` (fetch failed, error status, not HTML or check failed), except for Lighthouse issues;
+   - `Lighthouse did not run` when a Lighthouse issue's device (`mobile` or `desktop`) has no Lighthouse block on the `before` page;
+   - `sitemap setting changed` when a sitemap issue appears and only one of the two reports used `--sitemap`;
+   - `links not checked` when a link check issue (`broken-link`, `link-target-unreachable`, `link-to-redirect`, `link-to-non-canonical`, `orphan-page`) appears and `before.coverage` does not show `checkLinks`;
+   - `not every link checked` when a link check issue appears and `before.coverage.links.unchecked > 0` (targets past the cap);
+   - the `coverage.notRun` reason when `orphan-page` is listed in `before.coverage.notRun`.
 4. **Left over in `before`:** listed in `fixed`, unless the check did not run in `after`, in which case it goes in `notRechecked` with a `reason`:
    - `page not audited` when the page (or a page listed by a site issue) is missing from `after`;
    - `page checks did not run` when the `after` page (or any page listed by a site issue) has `facts: null` (fetch failed, error status, not HTML or check failed), except for Lighthouse issues;
    - `Lighthouse did not run` when a Lighthouse issue's device (`mobile` or `desktop`) has no Lighthouse block on the `after` page;
+   - `sitemap setting changed` when a sitemap issue is gone and only one of the two reports used `--sitemap`;
    - `links not checked` when a link check issue (`broken-link`, `link-target-unreachable`, `link-to-redirect`, `link-to-non-canonical`, `orphan-page`) is gone and `after.coverage` does not show `checkLinks`;
    - `not every link checked` when a link check issue is gone and `after.coverage.links.unchecked > 0` (targets past the cap);
    - the `coverage.notRun` reason when `orphan-page` is listed in `after.coverage.notRun`.
 
+Lighthouse score averages (`scores.average` and `scores.desktopAverage`) cover shared pages only (pages present in both reports), so adding or removing pages does not shift the average.
+
 ## Output
 
-In a terminal, `pageaudit diff` prints a one-line headline (`3 fixed, 1 new, 2 changed, 4 not re-checked`), followed by **New**, **Fixed**, **Changed**, **Not re-checked** (grouped by reason), **Pages** added/removed, and **Scores** (only rows that moved), sized to 80-114 columns.
+In a terminal, `pageaudit diff` prints a one-line headline (`3 fixed, 1 new, 2 changed, 4 not re-checked`, plus `, 2 not checked before` when non-zero), followed by **New**, **Fixed**, **Changed**, **Not re-checked** (grouped by reason), **Not checked before** (grouped by reason), **Pages** added/removed, and **Scores** (only rows that moved), sized to 80-114 columns.
 
-With `--html`, it writes a self-contained "What changed" HTML document using the same styles, light/dark mode, print support and plain-language advice as the audit HTML report, including before/after score rings, grouped new/fixed/changed problems behind **Show where**, per-page score changes and a **Not re-checked** note so missing checks are never mistaken for fixes.
+With `--html`, it writes a self-contained "What changed" HTML document using the same styles, light/dark mode, print support and plain-language advice as the audit HTML report, including before/after score rings, grouped new/fixed/changed problems behind **Show where**, per-page score changes and **Not re-checked** and **Not checked before** notes so missing checks are never mistaken for fixes or new problems.
 
-The JSON shape is described in [`schema/diff.schema.json`](../schema/diff.schema.json) (`diffVersion: 1`). Unchanged issues are counted under `counts.unchanged` and not listed to keep the file small. `rules` explains each issue type present in `fixed`, `new` and `changed`.
+The JSON shape is described in [`schema/diff.schema.json`](../schema/diff.schema.json) (`diffVersion: 2`). Unchanged issues are counted under `counts.unchanged` and not listed to keep the file small. `rules` explains each issue type present in `fixed`, `new` and `changed`.
