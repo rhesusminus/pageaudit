@@ -10,6 +10,7 @@ import { metricBand, siteWideIssues, verdict } from '../src/html/model.js'
 import { renderHtml } from '../src/html/render.js'
 import { averageScores, groupIssues, pageHealth, pagesWithSiteIssues } from '../src/overview.js'
 import { buildReport } from '../src/report.js'
+import { SOURCES } from '../src/sources.js'
 
 const issue = (type, severity, extra = {}) => ({
   url: 'https://a.test/',
@@ -878,4 +879,29 @@ test('renderDiffHtml: Not checked before renders summary tile and earlier-audit 
   assert.match(section, /Lighthouse did not run on these pages in the earlier audit \(1 problem\)/)
   assert.match(section, /These pages were not in the earlier audit \(1 problem\)/)
   assert.match(section, /Links were not checked in the earlier audit \(1 problem\)/)
+})
+
+test('renderDiffHtml: sitemap setting change uses plain customer sentence in both directions', () => {
+  const p1 = 'https://a.test/1'
+  const sitemapIssue = {
+    ...issue('sitemap-url-noindex', 'warning', { id: 'sm-1', source: SOURCES.sitemaps }),
+    url: undefined,
+    urls: [p1]
+  }
+  const withSitemap = buildReport({
+    pages: [page(p1, [])],
+    site: [sitemapIssue],
+    coverage: { settings: { sitemaps: ['https://a.test/sitemap.xml'] } },
+    now: NOW
+  })
+  const withoutSitemap = buildReport({
+    pages: [page(p1, [])],
+    site: [],
+    coverage: { settings: { sitemaps: [] } },
+    now: NOW
+  })
+  const dropped = renderDiffHtml(buildDiff(withSitemap, withoutSitemap, { now: NOW }))
+  assert.match(diffSection(dropped, 'diff-not-rechecked'), /Only one of the two audits used a sitemap \(1 problem\)/)
+  const added = renderDiffHtml(buildDiff(withoutSitemap, withSitemap, { now: NOW }))
+  assert.match(diffSection(added, 'diff-not-checked-before'), /Only one of the two audits used a sitemap \(1 problem\)/)
 })

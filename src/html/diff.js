@@ -18,7 +18,8 @@ const REASON_SENTENCES = {
   [NOT_RECHECKED_REASONS.pageNotAudited]: 'These pages were not in the newer audit',
   [NOT_RECHECKED_REASONS.pageChecksDidNotRun]:
     'These pages could not be checked in the newer audit (they did not load or returned an error)',
-  [NOT_RECHECKED_REASONS.lighthouseDidNotRun]: 'Lighthouse did not run on these pages in the newer audit'
+  [NOT_RECHECKED_REASONS.lighthouseDidNotRun]: 'Lighthouse did not run on these pages in the newer audit',
+  [NOT_RECHECKED_REASONS.sitemapSettingChanged]: 'Only one of the two audits used a sitemap'
 }
 
 const EARLIER_REASON_SENTENCES = {
@@ -27,7 +28,8 @@ const EARLIER_REASON_SENTENCES = {
   [NOT_RECHECKED_REASONS.pageNotAudited]: 'These pages were not in the earlier audit',
   [NOT_RECHECKED_REASONS.pageChecksDidNotRun]:
     'These pages could not be checked in the earlier audit (they did not load or returned an error)',
-  [NOT_RECHECKED_REASONS.lighthouseDidNotRun]: 'Lighthouse did not run on these pages in the earlier audit'
+  [NOT_RECHECKED_REASONS.lighthouseDidNotRun]: 'Lighthouse did not run on these pages in the earlier audit',
+  [NOT_RECHECKED_REASONS.sitemapSettingChanged]: 'Only one of the two audits used a sitemap'
 }
 
 function reasonSentence(reason, issues, sentences) {

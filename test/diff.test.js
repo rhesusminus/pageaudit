@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkSite } from '../src/checks/site/index.js'
 import { checkLinks } from '../src/checks/site/links.js'
+import { checkSitemapDeclared, checkSitemapEntries } from '../src/checks/site/sitemap.js'
 import { buildDiff, DIFF_VERSION } from '../src/diff.js'
 import { lighthouseFailed } from '../src/lighthouse.js'
 import { lighthouseIssues } from '../src/lighthouse-issues.js'
@@ -512,4 +513,46 @@ test('diff: facts null, no Lighthouse and no links in before send after issues t
   assert.equal(reasons.get('https://a.test/lh:lcp-slow'), 'Lighthouse did not run')
   assert.equal(reasons.get('https://a.test/lh:score-low-performance'), 'Lighthouse did not run')
   assert.equal(reasons.get('site:broken-link'), 'links not checked')
+})
+
+test('diff: sitemap issues are not compared when --sitemap changed between reports', async () => {
+  const noindexHtml = GOOD_HTML.replace('<head>', '<head><meta name="robots" content="noindex">')
+  const page = await auditHtmlPage('https://a.test/page', noindexHtml)
+  const listed = new Map([[page.url, [{ sitemap: 'https://a.test/sitemap.xml', url: page.url }]]])
+  const withSitemap = buildReport({
+    pages: [page],
+    site: checkSitemapEntries([page], listed),
+    coverage: withCoverage({ sitemaps: ['https://a.test/sitemap.xml'] })
+  })
+  const withoutSitemap = buildReport({
+    pages: [page],
+    site: await checkSitemapDeclared([page], {
+      load: async () => ({ status: 'ok', parser: { getSitemaps: () => [] } })
+    }),
+    coverage: withCoverage({ sitemaps: [] })
+  })
+
+  const dropped = buildDiff(withSitemap, withoutSitemap)
+  assert.deepEqual(dropped.fixed, [])
+  assert.deepEqual(dropped.new, [])
+  assert.deepEqual(
+    dropped.notRechecked.map(({ issue, reason }) => [issue.type, reason]),
+    [['sitemap-url-noindex', 'sitemap setting changed']]
+  )
+  assert.deepEqual(
+    dropped.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
+    [['no-sitemap-declared', 'sitemap setting changed']]
+  )
+
+  const added = buildDiff(withoutSitemap, withSitemap)
+  assert.deepEqual(added.fixed, [])
+  assert.deepEqual(added.new, [])
+  assert.deepEqual(
+    added.notRechecked.map(({ issue, reason }) => [issue.type, reason]),
+    [['no-sitemap-declared', 'sitemap setting changed']]
+  )
+  assert.deepEqual(
+    added.notCheckedBefore.map(({ issue, reason }) => [issue.type, reason]),
+    [['sitemap-url-noindex', 'sitemap setting changed']]
+  )
 })
