@@ -577,6 +577,18 @@ test('diff: average scores cover only pages present in both reports', async () =
   const reverse = buildDiff(buildReport({ pages: [home], site: [] }), buildReport({ pages: [home, blog], site: [] }))
   assert.equal(reverse.scores.average.delta.performance, 0)
   assert.equal(reverse.scores.desktopAverage.delta.performance, 0)
+
+  // Shared page present in both reports, but Lighthouse ran on it only in before.
+  const blogNoLh = { ...blog, lighthouse: undefined }
+  const partial = buildDiff(
+    buildReport({ pages: [home, blog], site: [] }),
+    buildReport({ pages: [home, blogNoLh], site: [] })
+  )
+  assert.equal(partial.scores.average.before.performance, 90)
+  assert.equal(partial.scores.average.after.performance, 90)
+  assert.equal(partial.scores.average.delta.performance, 0)
+  assert.equal(partial.scores.desktopAverage.before.performance, 75)
+  assert.equal(partial.scores.desktopAverage.delta.performance, 0)
 })
 
 test('diff: new site issue with a shared page goes to new, while one on only added pages goes to notCheckedBefore', async () => {

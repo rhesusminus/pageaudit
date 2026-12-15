@@ -224,12 +224,23 @@ function averageComparison(beforePages, afterPages, key) {
   return b && a ? compareScores(b.scores, a.scores) : null
 }
 
-// Site averages (over pages present in both reports) and paired per-page Lighthouse score comparisons.
-function diffScores(before, after, beforeByKey, afterByKey) {
+function pairedAverage(pairs, key) {
+  const withKey = pairs.filter(([beforePage, afterPage]) => beforePage[key] && afterPage[key])
+  return averageComparison(
+    withKey.map(([beforePage]) => beforePage),
+    withKey.map(([, afterPage]) => afterPage),
+    key
+  )
+}
+
+// Site averages (over shared pages where both reports ran that device) and paired per-page score comparisons.
+function diffScores(before, afterByKey) {
+  const pairs = []
   const pages = []
   for (const beforePage of before.pages) {
     const afterPage = afterByKey.get(pageKey(beforePage.url))
     if (!afterPage) continue
+    pairs.push([beforePage, afterPage])
     const mobile =
       beforePage.lighthouse && afterPage.lighthouse
         ? compareScores(beforePage.lighthouse.scores, afterPage.lighthouse.scores)
@@ -246,11 +257,9 @@ function diffScores(before, after, beforeByKey, afterByKey) {
       })
     }
   }
-  const sharedBefore = before.pages.filter((page) => afterByKey.has(pageKey(page.url)))
-  const sharedAfter = after.pages.filter((page) => beforeByKey.has(pageKey(page.url)))
   return {
-    average: averageComparison(sharedBefore, sharedAfter, 'lighthouse'),
-    desktopAverage: averageComparison(sharedBefore, sharedAfter, 'lighthouseDesktop'),
+    average: pairedAverage(pairs, 'lighthouse'),
+    desktopAverage: pairedAverage(pairs, 'lighthouseDesktop'),
     pages
   }
 }
@@ -306,7 +315,7 @@ export function buildDiff(before, after, { beforePath = null, afterPath = null, 
     moved,
     notRechecked,
     notCheckedBefore,
-    scores: diffScores(before, after, beforeByKey, afterByKey),
+    scores: diffScores(before, afterByKey),
     rules: reportRules([...fixed, ...added, ...changed.map((entry) => entry.after)])
   }
 }
