@@ -21,8 +21,17 @@ const REASON_SENTENCES = {
   [NOT_RECHECKED_REASONS.lighthouseDidNotRun]: 'Lighthouse did not run on these pages in the newer audit'
 }
 
-function reasonSentence(reason, issues) {
-  if (reason in REASON_SENTENCES) return REASON_SENTENCES[reason]
+const EARLIER_REASON_SENTENCES = {
+  [NOT_RECHECKED_REASONS.linksNotChecked]: 'Links were not checked in the earlier audit',
+  [NOT_RECHECKED_REASONS.notEveryLinkChecked]: 'Not every link was checked in the earlier audit',
+  [NOT_RECHECKED_REASONS.pageNotAudited]: 'These pages were not in the earlier audit',
+  [NOT_RECHECKED_REASONS.pageChecksDidNotRun]:
+    'These pages could not be checked in the earlier audit (they did not load or returned an error)',
+  [NOT_RECHECKED_REASONS.lighthouseDidNotRun]: 'Lighthouse did not run on these pages in the earlier audit'
+}
+
+function reasonSentence(reason, issues, sentences) {
+  if (reason in sentences) return sentences[reason]
   if (issues.every((issue) => issue.type === 'orphan-page')) return `Orphan pages were not looked for: ${reason}`
   return reason
 }
@@ -99,14 +108,15 @@ function pageChangesDetails({ added, removed }) {
 }
 
 function diffSummarySection(diff) {
-  const { fixed, new: added, changed, unchanged, notRechecked } = diff.counts
+  const { fixed, new: added, changed, unchanged, notRechecked, notCheckedBefore } = diff.counts
   const newClass = added.errors ? 'error' : added.warnings ? 'warning' : 'info'
   const items = [
     ['good', totalIssues(fixed), 'fixed'],
     [newClass, totalIssues(added), 'new'],
     ...(totalIssues(changed) ? [['warning', totalIssues(changed), 'changed']] : []),
     ...(totalIssues(unchanged) ? [['info', totalIssues(unchanged), 'unchanged']] : []),
-    ...(totalIssues(notRechecked) ? [['info', totalIssues(notRechecked), 'not re-checked']] : [])
+    ...(totalIssues(notRechecked) ? [['info', totalIssues(notRechecked), 'not re-checked']] : []),
+    ...(totalIssues(notCheckedBefore) ? [['info', totalIssues(notCheckedBefore), 'not checked before']] : [])
   ]
   return markup`<section class="panel" aria-labelledby="diff-summary">
     <h2 id="diff-summary">Summary</h2>
@@ -222,10 +232,10 @@ function diffScoresSection(scores) {
   </section>`
 }
 
-function notRecheckedReasonItem(reason, issues) {
+function notRecheckedReasonItem(reason, issues, sentences) {
   const groups = groupIssueList(issues)
   return markup`<div>
-    <p class="diff-reason-title">${reasonSentence(reason, issues)} (${plural(issues.length, 'problem')})</p>
+    <p class="diff-reason-title">${reasonSentence(reason, issues, sentences)} (${plural(issues.length, 'problem')})</p>
     <details class="skipped">
       <summary>Show which</summary>
       <ul>
@@ -242,15 +252,13 @@ function notRecheckedReasonItem(reason, issues) {
   </div>`
 }
 
-function diffNotRecheckedSection(notRechecked) {
-  if (!notRechecked.length) return ''
-  return markup`<section class="panel" aria-labelledby="diff-not-rechecked">
-    <h2 id="diff-not-rechecked">Not re-checked</h2>
-    <p class="lede">
-      These problems from the earlier report could not be checked in the newer report, so they are not counted as fixed.
-    </p>
+function diffNotRecheckedSection({ id, title, lede, entries, sentences }) {
+  if (!entries.length) return ''
+  return markup`<section class="panel" aria-labelledby="${id}">
+    <h2 id="${id}">${title}</h2>
+    <p class="lede">${lede}</p>
     <div class="diff-reasons">
-      ${groupNotRechecked(notRechecked).map(([reason, issues]) => notRecheckedReasonItem(reason, issues))}
+      ${groupNotRechecked(entries).map(([reason, issues]) => notRecheckedReasonItem(reason, issues, sentences))}
     </div>
   </section>`
 }
@@ -279,7 +287,20 @@ export function renderDiffHtml(diff, { title = DEFAULT_DIFF_TITLE, client = null
         })}
         ${diffChangedSection(diff.changed)}
         ${diffScoresSection(diff.scores)}
-        ${diffNotRecheckedSection(diff.notRechecked)}
+        ${diffNotRecheckedSection({
+          id: 'diff-not-rechecked',
+          title: 'Not re-checked',
+          lede: 'These problems from the earlier report could not be checked in the newer report, so they are not counted as fixed.',
+          entries: diff.notRechecked,
+          sentences: REASON_SENTENCES
+        })}
+        ${diffNotRecheckedSection({
+          id: 'diff-not-checked-before',
+          title: 'Not checked before',
+          lede: 'These problems were found in the newer report, but the earlier report did not check them, so they are not counted as new.',
+          entries: diff.notCheckedBefore,
+          sentences: EARLIER_REASON_SENTENCES
+        })}
       </main>`
   )
 }

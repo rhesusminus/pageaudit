@@ -17,11 +17,12 @@
     "changed",
     "moved",
     "notRechecked",
+    "notCheckedBefore",
     "scores",
     "rules"
   ],
   "properties": {
-    "diffVersion": { "const": 1 },
+    "diffVersion": { "const": 2 },
     "generatedAt": { "type": "string", "format": "date-time" },
     "before": { "$ref": "#/$defs/reportRef" },
     "after": { "$ref": "#/$defs/reportRef" },
@@ -29,13 +30,14 @@
       "description": "Issue counts per outcome, split by severity. Unchanged issues are counted here and not listed.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["fixed", "new", "changed", "unchanged", "notRechecked"],
+      "required": ["fixed", "new", "changed", "unchanged", "notRechecked", "notCheckedBefore"],
       "properties": {
         "fixed": { "$ref": "#/$defs/severityCounts" },
         "new": { "$ref": "#/$defs/severityCounts" },
         "changed": { "$ref": "#/$defs/severityCounts" },
         "unchanged": { "$ref": "#/$defs/severityCounts" },
-        "notRechecked": { "$ref": "#/$defs/severityCounts" }
+        "notRechecked": { "$ref": "#/$defs/severityCounts" },
+        "notCheckedBefore": { "$ref": "#/$defs/severityCounts" }
       }
     },
     "pages": {
@@ -54,7 +56,7 @@
       "items": { "$ref": "#/$defs/issue" }
     },
     "new": {
-      "description": "Issues present in after that did not match any issue in before.",
+      "description": "Issues present in after and not in before, where the check ran in before.",
       "type": "array",
       "items": { "$ref": "#/$defs/issue" }
     },
@@ -70,6 +72,11 @@
     },
     "notRechecked": {
       "description": "Issues from before that did not appear in after because the page or check was not run, never counted as fixed.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/notRechecked" }
+    },
+    "notCheckedBefore": {
+      "description": "Issues from after that did not appear in before because the page or check was not run, never counted as new.",
       "type": "array",
       "items": { "$ref": "#/$defs/notRechecked" }
     },

@@ -766,6 +766,8 @@ test('renderDiffHtml: omits zero changed/unchanged/not-rechecked summary rows, k
   assert.doesNotMatch(out, /0 problems<\/strong> changed/)
   assert.doesNotMatch(out, /0 problems<\/strong> unchanged/)
   assert.doesNotMatch(out, /0 problems<\/strong> not re-checked/)
+  assert.doesNotMatch(out, /0 problems<\/strong> not checked before/)
+  assert.doesNotMatch(out, /id="diff-not-checked-before"/)
 })
 
 test('renderDiffHtml: Not re-checked groups by issue type and uses plain customer sentences', () => {
@@ -841,4 +843,39 @@ test('renderDiffHtml: distinct customer sentences for every not-rechecked reason
   assert.match(out, /Lighthouse did not run on these pages in the newer audit \(1 problem\)/)
   assert.match(out, /custom check skipped \(1 problem\)/)
   assert.doesNotMatch(out, /Orphan pages were not looked for: custom check skipped/)
+})
+
+test('renderDiffHtml: Not checked before renders summary tile and earlier-audit sentences', () => {
+  const p1 = 'https://a.test/1'
+  const p2 = 'https://a.test/2'
+  const before = buildReport({ pages: [page(p1, [], { facts: null })], site: [], now: NOW })
+  const after = buildReport({
+    pages: [
+      page(
+        p1,
+        [
+          issue('missing-alt', 'error', { id: 'alt-1', url: p1 }),
+          issue('lcp-slow', 'warning', { id: 'lcp-1', url: p1 })
+        ],
+        {
+          lighthouse
+        }
+      ),
+      page(p2, [issue('missing-h1', 'warning', { id: 'h1-1', url: p2 })])
+    ],
+    site: [{ ...issue('broken-link', 'warning', { id: 'bl-1' }), url: undefined, urls: [p1] }],
+    now: NOW
+  })
+  const out = renderDiffHtml(buildDiff(before, after, { now: NOW }))
+  assert.match(out, /<strong>4 problems<\/strong> not checked before/)
+  const section = diffSection(out, 'diff-not-checked-before')
+  assert.match(section, /Not checked before/)
+  assert.match(section, /not counted as new/)
+  assert.match(
+    section,
+    /These pages could not be checked in the earlier audit \(they did not load or returned an error\) \(1 problem\)/
+  )
+  assert.match(section, /Lighthouse did not run on these pages in the earlier audit \(1 problem\)/)
+  assert.match(section, /These pages were not in the earlier audit \(1 problem\)/)
+  assert.match(section, /Links were not checked in the earlier audit \(1 problem\)/)
 })

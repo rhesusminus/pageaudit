@@ -1,4 +1,4 @@
-// buildDiff(): compares two JSON reports and returns what was fixed, new, changed and not re-checked.
+// buildDiff(): compares two JSON reports and returns what was fixed, new, changed and not compared.
 import { LINK_ISSUE_TYPES, SINGLETON_LINK_ISSUE_TYPES } from './checks/site/links.js'
 import { pageKey } from './input/resolve.js'
 import { LIGHTHOUSE_ISSUE_TYPES, lighthouseIssueDevice } from './lighthouse-issues.js'
@@ -8,9 +8,9 @@ import { countSeverities } from './severity.js'
 
 // Goes up by one when a field of the diff is removed, renamed or changes its meaning. The shape is described in
 // schema/diff.schema.json.
-export const DIFF_VERSION = 1
+export const DIFF_VERSION = 2
 
-// Short reasons an issue from before could not be re-checked in after. Orphan pages use their coverage.notRun reason.
+// Short reasons an issue from one report could not be checked in the other. Orphan pages use their coverage.notRun reason.
 export const NOT_RECHECKED_REASONS = {
   pageNotAudited: 'page not audited',
   pageChecksDidNotRun: 'page checks did not run',
@@ -101,31 +101,31 @@ function matchIssues(beforeIssues, afterIssues, fallbackKey) {
   }
 }
 
-// Why an unmatched page issue from `before` could not be re-checked in `after`, or null when it was fixed.
-function pageNotRecheckedReason(issue, afterByKey) {
-  const afterPage = afterByKey.get(pageKey(issue.url))
-  if (!afterPage) return NOT_RECHECKED_REASONS.pageNotAudited
+// Why an unmatched page issue from one report was not checked in the other, or null when it was.
+function pageNotRecheckedReason(issue, otherByKey) {
+  const otherPage = otherByKey.get(pageKey(issue.url))
+  if (!otherPage) return NOT_RECHECKED_REASONS.pageNotAudited
   if (LIGHTHOUSE_ISSUE_TYPES.has(issue.type)) {
     const key = lighthouseIssueDevice(issue) === 'desktop' ? 'lighthouseDesktop' : 'lighthouse'
-    return afterPage[key] ? null : NOT_RECHECKED_REASONS.lighthouseDidNotRun
+    return otherPage[key] ? null : NOT_RECHECKED_REASONS.lighthouseDidNotRun
   }
-  if (afterPage.facts === null) return NOT_RECHECKED_REASONS.pageChecksDidNotRun
+  if (otherPage.facts === null) return NOT_RECHECKED_REASONS.pageChecksDidNotRun
   return null
 }
 
-// Why an unmatched site issue from `before` could not be re-checked in `after`, or null when it was fixed.
-function siteNotRecheckedReason(issue, beforeByKey, afterByKey, afterCoverage) {
+// Why an unmatched site issue from one report was not checked in the other, or null when it was.
+function siteNotRecheckedReason(issue, ownByKey, otherByKey, otherCoverage) {
   if (LINK_ISSUE_TYPES.has(issue.type)) {
-    if (!afterCoverage?.settings?.checkLinks) return NOT_RECHECKED_REASONS.linksNotChecked
+    if (!otherCoverage?.settings?.checkLinks) return NOT_RECHECKED_REASONS.linksNotChecked
     if (issue.type === 'orphan-page') {
-      const entry = afterCoverage.notRun?.find((item) => item.check === 'orphan-page')
+      const entry = otherCoverage.notRun?.find((item) => item.check === 'orphan-page')
       if (entry) return entry.reason
     }
-    if ((afterCoverage.links?.unchecked ?? 0) > 0) return NOT_RECHECKED_REASONS.notEveryLinkChecked
+    if ((otherCoverage.links?.unchecked ?? 0) > 0) return NOT_RECHECKED_REASONS.notEveryLinkChecked
   }
-  const auditedUrls = issue.urls.filter((url) => beforeByKey.has(pageKey(url)))
-  if (auditedUrls.some((url) => !afterByKey.has(pageKey(url)))) return NOT_RECHECKED_REASONS.pageNotAudited
-  if (auditedUrls.some((url) => afterByKey.get(pageKey(url))?.facts === null)) {
+  const auditedUrls = issue.urls.filter((url) => ownByKey.has(pageKey(url)))
+  if (auditedUrls.some((url) => !otherByKey.has(pageKey(url)))) return NOT_RECHECKED_REASONS.pageNotAudited
+  if (auditedUrls.some((url) => otherByKey.get(pageKey(url))?.facts === null)) {
     return NOT_RECHECKED_REASONS.pageChecksDidNotRun
   }
   return null
@@ -153,16 +153,28 @@ function classifyPairs(pairs) {
   return { changed, unchanged, moved }
 }
 
-// Splits unmatched `before` issues into fixed vs not re-checked using `reasonFor`.
-function classifyLeftBefore(issues, reasonFor) {
-  const fixed = []
-  const notRechecked = []
+// Splits unmatched issues into compared (no reason) and not-compared (with reason) using `reasonFor`.
+function classifyLeftOver(issues, reasonFor) {
+  const compared = []
+  const skipped = []
   for (const issue of issues) {
     const reason = reasonFor(issue)
-    if (reason) notRechecked.push({ issue, reason })
-    else fixed.push(issue)
+    if (reason) skipped.push({ issue, reason })
+    else compared.push(issue)
   }
-  return { fixed, notRechecked }
+  return { compared, skipped }
+}
+
+// Splits one report's unmatched page and site issues into real changes vs checks the other report did not run.
+function splitUnmatched(pageIssues, siteIssues, ownByKey, otherByKey, otherCoverage) {
+  const page = classifyLeftOver(pageIssues, (issue) => pageNotRecheckedReason(issue, otherByKey))
+  const site = classifyLeftOver(siteIssues, (issue) =>
+    siteNotRecheckedReason(issue, ownByKey, otherByKey, otherCoverage)
+  )
+  return {
+    compared: [...page.compared, ...site.compared],
+    skipped: [...page.skipped, ...site.skipped]
+  }
 }
 
 // Before, after and delta per Lighthouse category for two score maps.
@@ -232,14 +244,13 @@ export function buildDiff(before, after, { beforePath = null, afterPath = null, 
   const siteMatch = matchIssues(before.site, after.site, siteFallbackKey)
 
   const { changed, unchanged, moved } = classifyPairs([...pageMatch.pairs, ...siteMatch.pairs])
-  const pageLeft = classifyLeftBefore(pageMatch.leftBefore, (issue) => pageNotRecheckedReason(issue, afterByKey))
-  const siteLeft = classifyLeftBefore(siteMatch.leftBefore, (issue) =>
-    siteNotRecheckedReason(issue, beforeByKey, afterByKey, after.coverage)
-  )
+  const beforeLeft = splitUnmatched(pageMatch.leftBefore, siteMatch.leftBefore, beforeByKey, afterByKey, after.coverage)
+  const afterLeft = splitUnmatched(pageMatch.leftAfter, siteMatch.leftAfter, afterByKey, beforeByKey, before.coverage)
 
-  const fixed = [...pageLeft.fixed, ...siteLeft.fixed]
-  const added = [...pageMatch.leftAfter, ...siteMatch.leftAfter]
-  const notRechecked = [...pageLeft.notRechecked, ...siteLeft.notRechecked]
+  const fixed = beforeLeft.compared
+  const added = afterLeft.compared
+  const notRechecked = beforeLeft.skipped
+  const notCheckedBefore = afterLeft.skipped
 
   return {
     diffVersion: DIFF_VERSION,
@@ -251,7 +262,8 @@ export function buildDiff(before, after, { beforePath = null, afterPath = null, 
       new: countSeverities(added),
       changed: countSeverities(changed.map((entry) => entry.after)),
       unchanged: countSeverities(unchanged),
-      notRechecked: countSeverities(notRechecked.map((entry) => entry.issue))
+      notRechecked: countSeverities(notRechecked.map((entry) => entry.issue)),
+      notCheckedBefore: countSeverities(notCheckedBefore.map((entry) => entry.issue))
     },
     pages: {
       added: after.pages.filter((page) => !beforeByKey.has(pageKey(page.url))).map((page) => page.url),
@@ -262,6 +274,7 @@ export function buildDiff(before, after, { beforePath = null, afterPath = null, 
     changed,
     moved,
     notRechecked,
+    notCheckedBefore,
     scores: diffScores(before, after, afterByKey),
     rules: reportRules([...fixed, ...added, ...changed.map((entry) => entry.after)])
   }
