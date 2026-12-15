@@ -25,7 +25,7 @@ node bin/pageaudit.js diff before.json after.json --html diff.html --client "Acm
 
 | Code | Meaning |
 | --- | --- |
-| 0 | No `new` issues at the `--fail-on` level (existing unchanged issues, issues in `notCheckedBefore` and score changes never fail the run). |
+| 0 | No `new` issues at the `--fail-on` level (existing unchanged issues, issues in `notCheckedBefore` and score changes never fail the run; when `before` hit the link-check cap, unmatched link issues go to `notCheckedBefore` and never fail the run). |
 | 1 | At least one `new` error, or at least one `new` warning with `--fail-on warning`. Only `new` counts. |
 | 2 | Usage error, unreadable or invalid JSON report, unsupported `schemaVersion`, malformed `generatedAt`, `summary`, pages, issues, `coverage` or Lighthouse blocks, bad output path or unreadable `--logo`. |
 
@@ -40,12 +40,12 @@ Lighthouse scores are lab data and vary between runs, so score moves are reporte
    - **Pass 3:** `id` matches. This pairs the same element whose text changed, such as a `long-title`.
    Any matched pair whose `severity` or `message` differs (or whose count/pages changed for `orphan-page`) goes in `changed`; otherwise it counts as `unchanged`. Any id that shifted is recorded in `moved` as `{ beforeId, afterId }` (and on `changed` entries when changed).
 3. **Left over in `after`:** listed in `new`, unless the check did not run in `before`, in which case it goes in `notCheckedBefore` with a `reason`:
-   - `page not audited` when the page (or a page listed by a site issue) is missing from `before`;
-   - `page checks did not run` when the `before` page (or any page listed by a site issue) has `facts: null` (fetch failed, error status, not HTML or check failed), except for Lighthouse issues;
+   - `page not audited` when the page is missing from `before`, or none of the audited pages listed by a site issue were in `before`;
+   - `page checks did not run` when the `before` page has `facts: null` (fetch failed, error status, not HTML or check failed), or none of the audited pages listed by a site issue had page checks run in `before`, except for Lighthouse issues;
    - `Lighthouse did not run` when a Lighthouse issue's device (`mobile` or `desktop`) has no Lighthouse block on the `before` page;
    - `sitemap setting changed` when a sitemap issue appears and only one of the two reports used `--sitemap`;
    - `links not checked` when a link check issue (`broken-link`, `link-target-unreachable`, `link-to-redirect`, `link-to-non-canonical`, `orphan-page`) appears and `before.coverage` does not show `checkLinks`;
-   - `not every link checked` when a link check issue appears and `before.coverage.links.unchecked > 0` (targets past the cap);
+   - `not every link checked` when a link check issue appears and `before.coverage.links.unchecked > 0` (targets past the cap, so unmatched link issues do not count as `new` or fail the run);
    - the `coverage.notRun` reason when `orphan-page` is listed in `before.coverage.notRun`.
 4. **Left over in `before`:** listed in `fixed`, unless the check did not run in `after`, in which case it goes in `notRechecked` with a `reason`:
    - `page not audited` when the page (or a page listed by a site issue) is missing from `after`;
@@ -56,7 +56,7 @@ Lighthouse scores are lab data and vary between runs, so score moves are reporte
    - `not every link checked` when a link check issue is gone and `after.coverage.links.unchecked > 0` (targets past the cap);
    - the `coverage.notRun` reason when `orphan-page` is listed in `after.coverage.notRun`.
 
-Lighthouse score averages (`scores.average` and `scores.desktopAverage`) cover shared pages only (pages present in both reports), so adding or removing pages does not shift the average.
+Lighthouse score averages (`scores.average` and `scores.desktopAverage`) cover only shared pages where both reports ran Lighthouse for that device, so adding or removing pages or running Lighthouse on different pages does not shift the average.
 
 ## Output
 
