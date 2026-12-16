@@ -125,7 +125,7 @@ const returnedHtml = (page) => page.facts !== null || checksFailed(page)
 
 // Runs one Lighthouse device ('mobile' or 'desktop') over the distinct final URLs and attaches the outcome to every
 // target page.
-async function runLighthouseDevice(targets, urls, { progress, runner, runs, device, label, isDetailed, writer }) {
+async function runLighthouseDevice(targets, urls, { progress, runner, runs, device, label, isDetailed, writer, pace }) {
   const onScreenshots = writer
     ? async (finalUrl, shots) => {
         for (const page of targets) {
@@ -137,6 +137,7 @@ async function runLighthouseDevice(targets, urls, { progress, runner, runs, devi
   const results = await runner(urls, {
     device,
     runs,
+    beforeRun: pace,
     onProgress,
     onStatus,
     ...(onScreenshots ? { onScreenshots } : {})
@@ -156,7 +157,7 @@ async function runLighthouseDevice(targets, urls, { progress, runner, runs, devi
 // picked with --lighthouse-page or a marker, by the URL as given. Picked pages get the full detail, also when
 // another page lands on the same final URL. Without any picked page every page does, and with some the others only
 // get the short summary. With a content `writer`, each page's screenshots are staged right after its run.
-async function addLighthouse(pages, progress, runner, { all, chosen, runs, device, writer }) {
+async function addLighthouse(pages, progress, runner, { all, chosen, runs, device, writer, pace }) {
   if (!all && chosen.length === 0) {
     if (runs) console.error('--lighthouse-runs has no effect without --lighthouse or a page picked for Lighthouse.')
     if (device) console.error('--lighthouse-device has no effect without --lighthouse or a page picked for Lighthouse.')
@@ -178,7 +179,7 @@ async function addLighthouse(pages, progress, runner, { all, chosen, runs, devic
   for (const d of devices) {
     // Labelled like the reports: desktop always, mobile only next to desktop.
     const label = devices.length > 1 || d === 'desktop' ? d : ''
-    await runLighthouseDevice(targets, urls, { progress, runner, runs, device: d, label, isDetailed, writer })
+    await runLighthouseDevice(targets, urls, { progress, runner, runs, device: d, label, isDetailed, writer, pace })
   }
 }
 
@@ -332,7 +333,8 @@ async function checkAudited(pages, inputs, options, { lighthouse, writer, ...ses
     chosen: inputs.marked,
     runs: options.lighthouseRuns,
     device: options.lighthouseDevice,
-    writer
+    writer,
+    pace: session.pace
   })
   return checkAllPages(pages, inputs, options, session)
 }
@@ -377,8 +379,8 @@ export async function run(argv, { stdin = process.stdin, lighthouse = runLightho
 
   const json = options.json ?? !process.stdout.isTTY
   const progress = createProgress({ enabled: !json, stream: process.stderr })
-  // One spacing for every request of the run, so --delay holds across sitemaps, pages, redirect hops, robots.txt
-  // and link checks alike.
+  // One spacing for every request of the run, so --delay holds across sitemaps, pages, redirect hops, Lighthouse
+  // runs, robots.txt and link checks alike.
   const session = { progress, pace: hostThrottle(options.delay ?? DEFAULT_DELAY_MS) }
 
   const { inputs, exitCode } = await loadInputs(options, stdin, session)

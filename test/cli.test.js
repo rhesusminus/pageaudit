@@ -1701,3 +1701,22 @@ test('cli: --delay spaces every request to a host: sitemaps, pages, redirect hop
     `gaps ${gaps.join(', ')}`
   )
 })
+
+test('cli: --delay paces Lighthouse runs through beforeRun', async (t) => {
+  mockFixtureFetch(t)
+  t.mock.method(console, 'log', () => {})
+  t.mock.method(console, 'error', () => {})
+  let beforeRun
+  let elapsed
+  const lighthouse = async (list, options) => {
+    beforeRun = options.beforeRun
+    const start = performance.now()
+    await options.beforeRun(list[0])
+    await options.beforeRun(list[0])
+    elapsed = performance.now() - start
+    return list.map(() => ({ summary: detailedSummary }))
+  }
+  await run([fixtureUrl('good.html'), '--lighthouse', '--delay', '100', '--json'], { lighthouse })
+  assert.equal(typeof beforeRun, 'function')
+  assert.ok(elapsed >= 90, `expected at least 90 ms, got ${Math.round(elapsed)} ms`)
+})
