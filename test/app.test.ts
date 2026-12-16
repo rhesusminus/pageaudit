@@ -123,6 +123,16 @@ test('app: an older database loses the results it only hid when they were delete
   t.assert.strictEqual(app.db.prepare('SELECT id FROM audits').get(), undefined)
 })
 
+test('app: an older database gets the content column for page text', async (t: TestContext) => {
+  const dbFilename = await databaseFile()
+  olderDatabase(dbFilename).close()
+
+  const app = await restart(t, dbFilename)
+  const columns = app.db.prepare(`SELECT name FROM pragma_table_info('audits')`).all() as { name: string }[]
+
+  t.assert.ok(columns.some(({ name }) => name === 'content'))
+})
+
 test('app: a deleted audit leaves nothing of its address or results in the database file', async (t: TestContext) => {
   const dbFilename = await databaseFile()
   const app = await restart(t, dbFilename)
