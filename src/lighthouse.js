@@ -276,8 +276,9 @@ export async function runLighthouse(
   } catch (err) {
     return fail(`Could not load Lighthouse: ${err.message}`)
   }
+  const chromeFlags = process.env.PAGEAUDIT_CHROME_NO_SANDBOX === '1' ? ['--headless', '--no-sandbox'] : ['--headless']
   try {
-    chrome = await runner.launch({ chromeFlags: ['--headless'] })
+    chrome = await runner.launch({ chromeFlags })
   } catch (err) {
     return fail(`Could not start Chrome: ${err.message}`)
   }

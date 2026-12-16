@@ -50,6 +50,7 @@ Tests use the built-in `node:test` runner with no extra dependencies. `npm test`
 - Input tests read `urls.txt` (comments, duplicates, invalid lines), `sitemap.xml` and `sitemap-index.xml` (which lists `sitemap.xml`, a nested index that is not followed and a missing child sitemap).
 - Runner and site check tests pass a mocked `fetchPage` to `runAudit`, so concurrency, the per-host delay and failures are tested without HTTP.
 - CLI tests call `run()` with `--json` and `globalThis.fetch` mocked (`test/helpers/fixture-fetch.js`). Requests to `https://fixtures.test/<name>` are served from `test/fixtures/<name>`, `/timeout`, `/not-html`, `/server-error`, `/redirect-once` and `/redirect-twice` simulate other responses, and `links.html` links to each kind of target for the link checks. Every fixture page is served with a secure set of response headers, except `weak-headers.html`, which tests the header checks, and unknown names and other hosts fail with a 404 or a network error. This exercises the real input, fetch, parse, check, report and exit-code path. The terminal output is not run through `run()`; it is covered by the `test/terminal.test.js` unit tests.
+- When running real Lighthouse checks inside a sandbox that cannot nest Chrome's own sandbox (such as `nono`), set `PAGEAUDIT_CHROME_NO_SANDBOX=1` to pass `--no-sandbox` to Chrome. That turns off Chrome's sandbox, so only use it for trusted pages there.
 
 ## Workflow
 
