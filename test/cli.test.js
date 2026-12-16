@@ -1702,21 +1702,19 @@ test('cli: --delay spaces every request to a host: sitemaps, pages, redirect hop
   )
 })
 
-test('cli: --delay paces Lighthouse runs through beforeRun', async (t) => {
+test('cli: --delay paces the first Lighthouse run after the page requests on the same throttle', async (t) => {
   mockFixtureFetch(t)
   t.mock.method(console, 'log', () => {})
   t.mock.method(console, 'error', () => {})
-  let beforeRun
   let elapsed
   const lighthouse = async (list, options) => {
-    beforeRun = options.beforeRun
     const start = performance.now()
-    await options.beforeRun(list[0])
     await options.beforeRun(list[0])
     elapsed = performance.now() - start
     return list.map(() => ({ summary: detailedSummary }))
   }
-  await run([fixtureUrl('good.html'), '--lighthouse', '--delay', '100', '--json'], { lighthouse })
-  assert.equal(typeof beforeRun, 'function')
-  assert.ok(elapsed >= 90, `expected at least 90 ms, got ${Math.round(elapsed)} ms`)
+  await run([fixtureUrl('good.html'), '--lighthouse', '--delay', '1000', '--json'], { lighthouse })
+  // A fresh throttle or the default delay would let the first run start at once, the shared one waits out the page
+  // request's delay. Only a lower bound, so a slow machine cannot fail it.
+  assert.ok(elapsed >= 500, `expected at least 500 ms, got ${Math.round(elapsed)} ms`)
 })
