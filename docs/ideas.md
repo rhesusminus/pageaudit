@@ -8,7 +8,6 @@ pageaudit is mostly used on small sites (tens of pages). That makes some ideas w
 
 | Idea | Why | Cost | Notes |
 | --- | --- | --- | --- |
-| Richer web UI brief | "Copy for Claude" and `/check/:id.md` (`src/web/brief.js`) only list the facts table. CLI users can hand a model the full page text with `--content`; web UI users cannot. | Small to medium | Add the page's main text to the brief. A blind test showed full page text beats facts for content advice. `src/api/audit-page.js` runs neither Lighthouse nor content extraction today. |
 | `--header` / cookies | Audit staging sites behind Basic Auth or a login. | Small | The server already refuses credentials in URLs on purpose. Keep headers out of the report and any stored audit. |
 
 ## Maybe later
@@ -37,6 +36,7 @@ pageaudit is mostly used on small sites (tens of pages). That makes some ideas w
 
 ## Done
 
+- Web UI brief page text: completed web audits store the page's main text as Markdown and include it at the end of "Copy for Claude" and `/check/:id.md`.
 - Before/after report diff: `pageaudit diff before.json after.json` with terminal, JSON (`schema/diff.schema.json`) and `--html` output.
 - Desktop Lighthouse: `--lighthouse-device mobile|desktop|both` (#126).
 - Lighthouse screenshots in `--content`, `button-no-name`, `preview-image-not-absolute` and `missing-favicon` (#124).

@@ -122,7 +122,7 @@ Rules follow what Google and the W3C actually specify rather than SEO folklore, 
 
 ## Web server
 
-`npm start` serves a web UI for checking one page at a time alongside an HTTP API (`POST /audits`, `GET /audits/:id`, `DELETE /audits/:id`) on `localhost:8080`. Audits are queued, stored in `database.db` and run with the site checks that apply to a single page. Results can be copied as Markdown for Claude or read directly at `/check/:id.md`. By default, the server only fetches public addresses; set `ALLOW_PRIVATE_DESTINATIONS=1` to audit local sites, and only enable this on a server you run for yourself. See [docs/server.md](docs/server.md).
+`npm start` serves a web UI for checking one page at a time alongside an HTTP API (`POST /audits`, `GET /audits/:id`, `DELETE /audits/:id`) on `localhost:8080`. Audits are queued, stored in `database.db` and run with the site checks that apply to a single page. Results, including the page's main text, can be copied as Markdown for Claude or read directly at `/check/:id.md`. By default, the server only fetches public addresses; set `ALLOW_PRIVATE_DESTINATIONS=1` to audit local sites, and only enable this on a server you run for yourself. See [docs/server.md](docs/server.md).
 
 ## Limitations and out of scope
 
