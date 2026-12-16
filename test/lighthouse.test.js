@@ -645,3 +645,48 @@ test('runLighthouse: passes the desktop config for desktop and no config for mob
   assert.equal(loaded, false)
   assert.equal(seen[3][2], custom)
 })
+
+test('runLighthouse: awaits beforeRun before every single run', async () => {
+  const log = []
+  const launch = async () => ({ port: 9222, kill: async () => {} })
+  const lighthouse = async (url) => {
+    log.push(`run ${url}`)
+    return { lhr: LHR }
+  }
+  const beforeRun = async (url) => {
+    await new Promise(setImmediate)
+    log.push(`wait ${url}`)
+  }
+  const [a, b] = ['https://a.test/', 'https://b.test/']
+  await runLighthouse([a, b], { launch, lighthouse, beforeRun, runs: 2 })
+  assert.deepEqual(log, [
+    `wait ${a}`,
+    `run ${a}`,
+    `wait ${a}`,
+    `run ${a}`,
+    `wait ${b}`,
+    `run ${b}`,
+    `wait ${b}`,
+    `run ${b}`
+  ])
+})
+
+test('runLighthouse: adds --no-sandbox only when PAGEAUDIT_CHROME_NO_SANDBOX is 1', async () => {
+  const seen = []
+  const launch = async ({ chromeFlags }) => {
+    seen.push(chromeFlags)
+    return { port: 9222, kill: async () => {} }
+  }
+  const lighthouse = async () => ({ lhr: LHR })
+  const prev = process.env.PAGEAUDIT_CHROME_NO_SANDBOX
+  try {
+    delete process.env.PAGEAUDIT_CHROME_NO_SANDBOX
+    await runLighthouse(['https://a.test/'], { launch, lighthouse })
+    process.env.PAGEAUDIT_CHROME_NO_SANDBOX = '1'
+    await runLighthouse(['https://a.test/'], { launch, lighthouse })
+  } finally {
+    if (prev === undefined) delete process.env.PAGEAUDIT_CHROME_NO_SANDBOX
+    else process.env.PAGEAUDIT_CHROME_NO_SANDBOX = prev
+  }
+  assert.deepEqual(seen, [['--headless'], ['--headless', '--no-sandbox']])
+})

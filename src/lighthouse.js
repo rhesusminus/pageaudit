@@ -188,10 +188,11 @@ export function screenshotsOf(lhr) {
 // Runs the page `runs` times, one after another, and keeps the run in the middle by performance score. Scores and
 // metrics then come from the same run. A failed run is dropped. Only when every run fails is it an error, and a
 // result that cannot be read is an error too instead of an exception.
-async function auditOne(url, { lighthouse, port, config, runs, onRun, withScreenshots }) {
+async function auditOne(url, { lighthouse, port, config, runs, onRun, beforeRun, withScreenshots }) {
   const lhrs = []
   let failure
   for (let i = 0; i < runs; i++) {
+    await beforeRun?.(url)
     onRun(i + 1)
     try {
       lhrs.push(await runOnce(url, { lighthouse, port, config }))
@@ -247,6 +248,8 @@ async function resolveRunner({ launch, lighthouse, events, desktopConfig, load, 
 // 'mobile' (default) or 'desktop'. `onStatus(phase, run)` is called when the current page enters a new phase, with
 // the run it is on. The phase is { text, progress } as from phaseOf. `onScreenshots(url, shots)` is called after
 // each page's run with its decoded screenshots so they are never all held in memory; without it nothing is decoded.
+// `beforeRun(url)` is awaited before every single run, for pacing runs per host; waiting happens outside runOnce so
+// it never counts toward Lighthouse's timings.
 // `launch`, `lighthouse`, `events` (the emitter of Lighthouse's status messages), `desktopConfig` and `load` can be
 // injected so tests do not need Chrome.
 export async function runLighthouse(
@@ -260,6 +263,7 @@ export async function runLighthouse(
     onProgress = () => {},
     onStatus = () => {},
     onScreenshots,
+    beforeRun,
     runs = 1,
     device = 'mobile'
   } = {}
@@ -272,8 +276,9 @@ export async function runLighthouse(
   } catch (err) {
     return fail(`Could not load Lighthouse: ${err.message}`)
   }
+  const chromeFlags = process.env.PAGEAUDIT_CHROME_NO_SANDBOX === '1' ? ['--headless', '--no-sandbox'] : ['--headless']
   try {
-    chrome = await runner.launch({ chromeFlags: ['--headless'] })
+    chrome = await runner.launch({ chromeFlags })
   } catch (err) {
     return fail(`Could not start Chrome: ${err.message}`)
   }
@@ -288,6 +293,7 @@ export async function runLighthouse(
         config: runner.config,
         runs,
         onRun,
+        beforeRun,
         withScreenshots: Boolean(onScreenshots)
       })
       if (shots) await onScreenshots(url, shots)
