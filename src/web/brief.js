@@ -1,8 +1,8 @@
 // The results of one check as Markdown, to paste into Claude or to point Claude Code at. It says what the results page
-// says, with more of the places each finding occurs and the address of the full JSON. Text from the checked page is
-// set in code spans, so a reader can tell it from what pageaudit wrote.
+// says, with more of the places each finding occurs, the address of the full JSON and the page's main text. Text from
+// the checked page is set in code spans or code blocks, so a reader can tell it from what pageaudit wrote.
 import { adviceFor } from '../advice.js'
-import { code as codeSpan, escapeMarkdown } from '../markdown.js'
+import { code as codeSpan, escapeMarkdown, fence } from '../markdown.js'
 import { measurementText } from '../measurement.js'
 import { collapseWhitespace } from '../text.js'
 import { checkedPage, findingsOf, verdict } from './findings.js'
@@ -84,13 +84,23 @@ function failedBrief(audit, origin) {
   ]
 }
 
+function pageText(content) {
+  return [
+    '## Page text',
+    "This is the page's main text as Markdown, read from the HTML without running JavaScript, with front matter " +
+      'that names the page and the part that was read.',
+    fence(content, 'markdown')
+  ]
+}
+
 // Blocks joined into the text. Counts are joined with no-break spaces for the web page's line breaks, which plain text
-// does not need, so they become spaces.
-const plain = (blocks) => `${blocks.join('\n\n').replaceAll('\u00a0', ' ')}\n`
+// does not need, so they become spaces; `raw` blocks (the stored page Markdown) stay unchanged.
+const plain = (blocks, raw = []) =>
+  `${[...blocks.map((block) => block.replaceAll('\u00a0', ' ')), ...raw].join('\n\n')}\n`
 
 const INTRO =
   'pageaudit checked this one page for problems with search, accessibility, sharing and hygiene. Text from the page ' +
-  'itself is set in code spans, apart from what pageaudit wrote.'
+  'itself is set in code spans or code blocks, apart from what pageaudit wrote.'
 
 export function resultBrief(audit, origin) {
   if (audit.status === 'failed') return plain(failedBrief(audit, origin))
@@ -105,5 +115,5 @@ export function resultBrief(audit, origin) {
     ...section('Notes', notes, toFix.length + 1),
     ...(page.facts ? factList(page.facts, audit.result.origins?.[0]) : [])
   ]
-  return plain(blocks)
+  return plain(blocks, typeof audit.content === 'string' ? pageText(audit.content) : [])
 }

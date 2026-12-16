@@ -16,15 +16,16 @@ async function onePageSiteChecks(page, load) {
   ]
 }
 
-// Audits one page the way the API does: the page, the site issues about it and `origins`, how its origin treats the
-// AI crawlers. `fetchPage` and `loadRobots` make every request, so the API can keep them on public addresses. A page
-// that could not be fetched is returned without site checks, the audit fails on it.
+// Audits one page the way the API does: the page (with its main text as Markdown in `content`), the site issues about
+// it and `origins`, how its origin treats the AI crawlers. `fetchPage` and `loadRobots` make every request, so the API
+// can keep them on public addresses. A page that could not be fetched is returned without site checks, the audit fails
+// on it.
 /**
  * @param {string} url
  * @param {{ fetchPage?: typeof import('../fetch.js').fetchPage, loadRobots?: typeof defaultLoadRobots }} [options]
  */
 export async function auditOnePage(url, { fetchPage, loadRobots = defaultLoadRobots } = {}) {
-  const [page] = await runAudit([url], { fetchPage })
+  const [page] = await runAudit([url], { fetchPage, content: true })
   if (page.status === null) return { page, site: [], origins: [] }
   // Each robots.txt is read once for all checks.
   const load = cachedRobotsLoader(loadRobots)

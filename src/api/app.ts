@@ -2,6 +2,7 @@
 import type { FastifyError, FastifyReply, FastifyRequest, FastifyServerOptions } from 'fastify'
 import fastify from 'fastify'
 import {
+  addContentColumn,
   claimNextAudit,
   completeAudit,
   type Db,
@@ -47,8 +48,9 @@ const sendError = (
     ? sendPage(reply, statusCode, page())
     : reply.code(statusCode).send({ error })
 
-// A completed audit is stored as its report.
-const saveReport = (db: Db, id: string, result: AuditResult) => completeAudit(db, id, auditReport(result))
+// A completed audit is stored as its report and, when the page returned HTML, its main text as Markdown.
+const saveReport = (db: Db, id: string, result: AuditResult) =>
+  completeAudit(db, id, auditReport(result), result.page.content ?? null)
 
 export function build(
   opts: FastifyServerOptions = {},
@@ -105,8 +107,9 @@ export function build(
       status TEXT NOT NULL,
       error TEXT,
       attempts INTEGER NOT NULL DEFAULT 0,
-      -- Last, so reading the small columns never walks a long report's overflow pages.
-      result TEXT
+      -- Last, so reading the small columns never walks a long report or page text's overflow pages.
+      result TEXT,
+      content TEXT
     );
     -- The worker claims the first queued audit, by rowid, every poll. Only queued rows are in this index, so a claim
     -- does not scan every stored audit. Every index entry ends with its rowid, so an index on (status) of rows that
@@ -115,6 +118,7 @@ export function build(
     CREATE INDEX IF NOT EXISTS audits_queued ON audits (status) WHERE status = 'queued';
   `)
     removeHiddenAudits(db)
+    addContentColumn(db)
   })
 
   app.addHook('onReady', async () => {

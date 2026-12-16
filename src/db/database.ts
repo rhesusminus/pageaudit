@@ -10,6 +10,7 @@ type AuditRow = {
   url: string
   created_at: string
   result: string | null
+  content: string | null
   status: AuditStatus
   error: string | null
   attempts: number
@@ -75,6 +76,14 @@ export function removeHiddenAudits(db: Db) {
   db.exec('ALTER TABLE audits DROP COLUMN deleted_at')
 }
 
+// Older versions did not store the page's Markdown alongside the report.
+export function addContentColumn(db: Db) {
+  const column = db.prepare(`SELECT 1 FROM pragma_table_info('audits') WHERE name = 'content'`).get()
+  if (column) return
+
+  db.exec('ALTER TABLE audits ADD COLUMN content TEXT')
+}
+
 // Audits run in the order they were queued. created_at only counts whole seconds, so the order is the rowid, which
 // SQLite gives each new row as one more than the largest in the table. Exported so a test can check its query plan.
 export const CLAIM_NEXT_AUDIT = `UPDATE audits
@@ -103,12 +112,13 @@ export function failAudit(db: Db, id: string, error: string) {
   ).run(error, id)
 }
 
-// `report` is what GET /audits/:id returns, see auditReport() in api/audit-report.ts.
-export function completeAudit(db: Db, id: string, report: object) {
+// `report` is what GET /audits/:id returns, see auditReport() in api/audit-report.ts. `content` is the page's main
+// text as Markdown for the web brief, or null when the page had no HTML or could not be converted.
+export function completeAudit(db: Db, id: string, report: object, content: string | null) {
   db.prepare(
     `UPDATE audits
-     SET status = 'completed', result = ?
+     SET status = 'completed', result = ?, content = ?
      WHERE id = ?
        AND status = 'running'`
-  ).run(JSON.stringify(report), id)
+  ).run(JSON.stringify(report), content, id)
 }

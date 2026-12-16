@@ -45,3 +45,18 @@ test('auditOnePage: a page that could not be fetched gets no site checks and no 
   assert.deepEqual(origins, [])
   assert.equal(loadRobots.mock.callCount(), 0)
 })
+
+test('auditOnePage: returns the page main text as Markdown in page.content', async () => {
+  const fetchPage = async (url) => ({
+    ...(await loadedPage(url)),
+    html: '<!doctype html><html lang="en"><head><title>Guide</title></head><body><nav>Menu</nav><main><h1>Guide</h1><p>Read this carefully.</p></main></body></html>'
+  })
+  const loadRobots = async () => ({ status: 'missing', parser: null, text: null })
+
+  const { page } = await auditOnePage(PAGE, { fetchPage, loadRobots })
+
+  assert.equal(typeof page.content, 'string')
+  assert.ok(page.content.startsWith('---\ngenerator: "pageaudit"\n'))
+  assert.ok(page.content.includes('# Guide\n\nRead this carefully.'))
+  assert.ok(!page.content.includes('Menu'))
+})
