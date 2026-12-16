@@ -654,6 +654,7 @@ test('runLighthouse: awaits beforeRun before every single run', async () => {
     return { lhr: LHR }
   }
   const beforeRun = async (url) => {
+    await new Promise(setImmediate)
     log.push(`wait ${url}`)
   }
   const [a, b] = ['https://a.test/', 'https://b.test/']
