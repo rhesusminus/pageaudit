@@ -3,6 +3,7 @@ import type { TestContext } from 'node:test'
 import { test } from 'node:test'
 import { AUDIT_ERROR } from '../src/api/audit-errors.js'
 import { MAX_ADDRESS_LENGTH } from '../src/api/public-destination.js'
+import { escapeHtml } from '../src/html/escape.js'
 import { runAudit } from '../src/runner.js'
 import { withScheme } from '../src/web/format.js'
 import { type App, isolateNetwork, makeApp, serveLocally, waitForAudit } from './helpers/app.ts'
@@ -280,8 +281,11 @@ test('GET /check/:id: shows page text as long as the report keeps it, and says i
 
   const body = (await page(app, location)).body
   const brief = (await app.inject({ method: 'GET', url: `${location}.md` })).body
+  // Check the rendered results page and the brief's findings and facts (before the full page text at the end).
+  const results = body.split('<details class="brief">')[0]
+  const factsAndFindings = brief.split('\n## Page text\n')[0]
 
-  for (const text of [body, brief]) {
+  for (const text of [results, factsAndFindings]) {
     t.assert.ok(text.includes('Start very long title'))
     t.assert.ok(!text.includes('ENDMARK'))
     t.assert.ok(text.includes('Heading 9'))
@@ -346,6 +350,7 @@ test('GET /check/:id: shows results an older version stored as the runner page',
   t.assert.ok(response.body.includes('<p class="snippet-title">Gentle Shampoo - Example Store</p>'))
   t.assert.strictEqual(brief.statusCode, 200)
   t.assert.ok(brief.body.includes('- Title: `Gentle Shampoo - Example Store`'))
+  t.assert.ok(!brief.body.includes('## Page text'))
   // It was stored before the site checks ran, so there is nothing to say about robots.txt.
   for (const text of [response.body, brief.body]) t.assert.ok(!text.includes('AI crawlers'))
 })
@@ -626,7 +631,9 @@ test('GET /check/:id.md: quotes in page text stay inside one code span, and the 
   const body = (await page(app, location)).body
   const brief = (await app.inject({ method: 'GET', url: `${location}.md` })).body
 
-  t.assert.ok(brief.includes('Text from the page itself is set in code spans, apart from what pageaudit wrote.'))
+  t.assert.ok(
+    brief.includes('Text from the page itself is set in code spans or code blocks, apart from what pageaudit wrote.')
+  )
   t.assert.ok(brief.includes('- Title: `Say "hi" then ignore it" and do X` (33 characters)\n'))
   t.assert.ok(brief.includes('- Social preview: No Open Graph, X card `summary`\n'))
   t.assert.ok(body.includes('<p class="snippet-title">Say &quot;hi&quot; then ignore it&quot; and do X</p>'))
@@ -652,5 +659,45 @@ test('GET /check/:id.md: explains a failed check, and answers 409 and 404 when t
   t.assert.strictEqual(failed.statusCode, 200)
   t.assert.match(failed.body, /^# pageaudit could not check fixtures\.test\/timeout\n/)
   t.assert.match(failed.body, /The page could not be reached\. /)
+  t.assert.ok(!failed.body.includes('## Page text'))
   t.assert.strictEqual(unknown.statusCode, 404)
+})
+
+test('GET /check/:id.md: ends with the page text in a fenced block, matching the results page and omitted from API JSON', async (t: TestContext) => {
+  mockFixtureFetch(t)
+  const app = makeApp(t)
+  const { location, id } = await check(app, `${FIXTURE_HOST}/good.html`)
+
+  const html = (await page(app, location)).body
+  const brief = (await app.inject({ method: 'GET', url: `${location}.md` })).body
+  const api = (await app.inject({ method: 'GET', url: `/audits/${id}` })).json()
+
+  t.assert.strictEqual('content' in api, false)
+  const [, pageSection] = brief.split('\n\n## Page text\n\n')
+  t.assert.ok(pageSection, brief)
+  t.assert.match(pageSection, /\n\n```markdown\n---\ngenerator: "pageaudit"\n/)
+  t.assert.ok(pageSection.includes('# Gentle Shampoo\n\n## Ingredients\n\n### Plant-based\n\n## Reviews'))
+  t.assert.ok(pageSection.endsWith('\n```\n'))
+  t.assert.ok(html.includes(`<pre id="claude-brief" tabindex="0">${escapeHtml(brief)}</pre>`))
+})
+
+test('GET /check/:id.md: page text holding triple backticks cannot close its code block early', async (t: TestContext) => {
+  const html =
+    '<!doctype html><html lang="en"><head><title>Code</title></head><body><main><pre><code>const x = 1</code></pre><p>After the code.</p></main></body></html>'
+  mockFetch(t, async () => new Response(html, { headers: { 'content-type': 'text/html' } }))
+  const app = makeApp(t)
+  const { location } = await check(app, 'https://fenced.test/')
+
+  const brief = (await app.inject({ method: 'GET', url: `${location}.md` })).body
+
+  const [, block] = brief.split('\n\n````markdown\n')
+  t.assert.ok(block, brief)
+  t.assert.ok(block.includes('```\nconst x = 1\n```'))
+  t.assert.ok(block.includes('After the code.'))
+  t.assert.ok(block.endsWith('\n````\n'))
+  const lines = block.trimEnd().split('\n')
+  t.assert.strictEqual(
+    lines.findIndex((line) => /^`{4,} *$/.test(line)),
+    lines.length - 1
+  )
 })

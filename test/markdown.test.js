@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pageMarkdown } from '../src/markdown.js'
+import { fence, pageMarkdown } from '../src/markdown.js'
 import { parse } from '../src/parse.js'
 
 const URL = 'https://a.test/dir/page'
@@ -214,4 +214,22 @@ test('markdown: a page nested deeper than Chrome parses is converted without run
   const depth = 10000
   const md = body(`<main>${'<div>'.repeat(depth)}deep${'</div>'.repeat(depth)}</main>`)
   assert.equal(md, 'deep')
+})
+
+test('fence: uses three backticks for plain text and one more than any backtick run inside', () => {
+  assert.equal(fence('hello'), '```\nhello\n```')
+  assert.equal(fence('hello\n', 'markdown'), '```markdown\nhello\n```')
+  assert.equal(fence('one ` and two ``', 'markdown'), '```markdown\none ` and two ``\n```')
+
+  // A line holding only ``` inside the text cannot close a four-backtick fence early.
+  const nested = 'before\n```\nafter\n'
+  const block = fence(nested, 'markdown')
+  const lines = block.split('\n')
+  const open = lines[0].match(/^(`{3,})markdown$/)
+  assert.ok(open, block)
+  assert.equal(open[1].length, 4)
+  const closing = new RegExp(`^\`{${open[1].length},} *$`)
+  const closeIndex = lines.findIndex((line, i) => i > 0 && closing.test(line))
+  assert.equal(closeIndex, lines.length - 1)
+  assert.equal(`${lines.slice(1, closeIndex).join('\n')}\n`, nested)
 })

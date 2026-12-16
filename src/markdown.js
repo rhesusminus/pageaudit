@@ -47,12 +47,28 @@ function wrap(text, open, close = open) {
   return core ? `${before}${open}${core}${close}${after}` : text
 }
 
+// Length of the longest run of backticks in `text`.
+function longestBackticks(text) {
+  let longest = 0
+  for (const [run] of text.matchAll(/`+/g)) {
+    if (run.length > longest) longest = run.length
+  }
+  return longest
+}
+
 // Inline code in a run of backticks one longer than any inside it.
 export function code(text) {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length))
-  const fence = '`'.repeat(longest + 1)
+  const ticks = '`'.repeat(longestBackticks(text) + 1)
   const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : ''
-  return text ? `${fence}${pad}${text}${pad}${fence}` : ''
+  return text ? `${ticks}${pad}${text}${pad}${ticks}` : ''
+}
+
+// A fenced code block in a run of backticks longer than any inside `text`, at least three, so page text cannot close
+// it early.
+export function fence(text, info = '') {
+  const ticks = '`'.repeat(Math.max(3, longestBackticks(text) + 1))
+  const body = text === '' || text.endsWith('\n') ? text : `${text}\n`
+  return `${ticks}${info}\n${body}${ticks}`
 }
 
 const attr = (node, name) => node.attribs?.[name]
@@ -146,9 +162,7 @@ function preformatted(node) {
   const language = classes.match(/(?:^|\s)(?:language|lang)-([\w+#-]+)/)?.[1] ?? ''
   const text = textContent(node).replace(/^\n/, '').replace(/\s+$/, '')
   if (!text) return []
-  const longest = Math.max(0, ...(text.match(/`{3,}/g) ?? []).map((run) => run.length))
-  const fence = '`'.repeat(Math.max(3, longest + 1))
-  return [`${fence}${language}\n${text}\n${fence}`]
+  return [fence(text, language)]
 }
 
 // The rows of a table, not those of a table nested in one of its cells.
