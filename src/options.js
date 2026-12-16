@@ -43,7 +43,7 @@ Options:
   --sitemap <url>      read URLs from a sitemap, following a sitemap index one level deep
   --limit <n>          audit at most n pages
   --concurrency <n>    pages fetched at the same time (default ${DEFAULT_CONCURRENCY})
-  --delay <ms>         minimum time between requests to the same host (default ${DEFAULT_DELAY_MS})
+  --delay <ms>         minimum time between requests to a host and Lighthouse run starts, not Chrome's own requests (default ${DEFAULT_DELAY_MS})
   --lighthouse         also run Lighthouse (needs Chrome) on every page that returned HTML, one at a time
   --lighthouse-page <url>
                        run Lighthouse with full detail on this page (added to the audit if missing, never cut by
