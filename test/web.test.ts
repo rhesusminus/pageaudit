@@ -50,16 +50,28 @@ test('GET /: shows the check form under a policy that allows no inline code', as
   t.assert.doesNotMatch(response.body, /The results were deleted/)
 })
 
-test('GET /assets: serves the stylesheet and the script', async (t: TestContext) => {
+test('GET /assets: serves the stylesheet, the script and the icon', async (t: TestContext) => {
   const app = makeApp(t)
 
   const css = await app.inject({ method: 'GET', url: '/assets/app.css' })
   const js = await app.inject({ method: 'GET', url: '/assets/checker.js' })
+  const icon = await app.inject({ method: 'GET', url: '/assets/icon.svg' })
 
   t.assert.strictEqual(css.statusCode, 200)
   t.assert.match(css.headers['content-type'] as string, /^text\/css/)
   t.assert.strictEqual(js.statusCode, 200)
   t.assert.match(js.headers['content-type'] as string, /javascript/)
+  t.assert.strictEqual(icon.statusCode, 200)
+  t.assert.match(icon.headers['content-type'] as string, /^image\/svg\+xml/)
+})
+
+// Without an icon of its own a browser asks for /favicon.ico, which every page then logs as a 404.
+test('GET /: declares its icon', async (t: TestContext) => {
+  const app = makeApp(t)
+
+  const response = await page(app, '/')
+
+  t.assert.match(response.body, /<link rel="icon" href="\/assets\/icon\.svg\?v=[^"]+" type="image\/svg\+xml" \/>/)
 })
 
 test('POST /check: queues an address typed without a scheme and redirects to its page', async (t: TestContext) => {

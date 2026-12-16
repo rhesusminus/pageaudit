@@ -1,6 +1,6 @@
-// The document every web page shares. The stylesheet and the one script are files under /assets, so the pages run
-// under a Content-Security-Policy that allows no inline code. Their addresses carry the version, so a browser that kept
-// an older copy fetches the new one after an upgrade.
+// The document every web page shares. The stylesheet, the one script and the icon are files under /assets, so the
+// pages run under a Content-Security-Policy that allows no inline code. Their addresses carry the version, so a browser
+// that kept an older copy fetches the new one after an upgrade.
 import pkg from '../../package.json' with { type: 'json' }
 import { markup } from '../html/escape.js'
 
@@ -12,6 +12,7 @@ export function document({ title, main, head = '', after = '' }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         <title>${title}</title>
+        <link rel="icon" href="/assets/icon.svg?v=${pkg.version}" type="image/svg+xml" />
         <link rel="stylesheet" href="/assets/app.css?v=${pkg.version}" />
         <script type="module" src="/assets/checker.js?v=${pkg.version}"></script>
         ${head}
