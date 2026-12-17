@@ -25,7 +25,8 @@ type WebOptions = {
   publicOrigin?: string
 }
 
-// Where the stylesheet and the script are served. @fastify/static serves them through one route, this prefix and *.
+// Where the stylesheet, the script and the icon are served. @fastify/static serves them through one route, this prefix
+// and *.
 export const ASSETS_PREFIX = '/assets/'
 
 type Audit = NonNullable<ReturnType<typeof readAudit>>
