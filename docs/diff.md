@@ -19,6 +19,7 @@ node bin/pageaudit.js diff before.json after.json --html diff.html --client "Acm
 | `--client <name>` | | Client name shown in the HTML diff. Requires `--html`. |
 | `--logo <file>` | | Logo for the HTML diff (`png`, `jpg`, `gif`, `webp` or `svg`, up to 512 KB). Requires `--html`. |
 | `--json` | | Print the JSON diff to stdout. Also the default when stdout is not a TTY. |
+| `--no-json` | | Print the terminal diff even when stdout is not a TTY, for example piped into `less -R`. |
 | `-h`, `--help` | | Show help and options. |
 
 ## Exit codes
