@@ -174,6 +174,15 @@ test('diff cli: --json prints parseable diff and --out writes it to disk', async
   assert.match(stderr, /JSON diff written to/)
 })
 
+test('diff cli: --no-json prints the terminal diff when stdout is not a TTY', async (t) => {
+  const dir = await tempDir(t)
+  const report = buildReport({ pages: [makePage('https://a.test/')], site: [] })
+  const [before, after] = await Promise.all([writeJson(dir, 'b.json', report), writeJson(dir, 'a.json', report)])
+  const { code, stdout } = await execDiff(t, [before, after, '--no-json'])
+  assert.equal(code, 0)
+  assert.throws(() => JSON.parse(stdout))
+})
+
 test('diff cli: --html writes self-contained diff page and validates branding and paths', async (t) => {
   const dir = await tempDir(t)
   const before = await writeJson(

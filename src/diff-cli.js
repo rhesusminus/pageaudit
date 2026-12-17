@@ -36,10 +36,16 @@ Options:
   --client <name>      client name shown in the HTML report
   --logo <file>        logo for the HTML report (png, jpg, gif, webp or svg, at most 512 KB)
   --json               print the diff as JSON (default when stdout is not a TTY)
+  --no-json            print the terminal diff even when stdout is not a TTY, for example into less -R
   -h, --help           show this help`
 
 export function parseDiffOptions(argv) {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: DIFF_OPTIONS })
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    allowNegative: true,
+    options: DIFF_OPTIONS
+  })
   requireValues(values, ['out', 'html', 'title', 'client', 'logo'])
   const failOn = parseFailOn(values)
   checkBranding(values)
