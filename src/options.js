@@ -70,6 +70,7 @@ Options:
   --client <name>      client name shown in the HTML report
   --logo <file>        logo for the HTML report (png, jpg, gif, webp or svg, at most 512 KB)
   --json               print the report as JSON (default when stdout is not a TTY)
+  --no-json            print the terminal report even when stdout is not a TTY, for example into less -R
   -h, --help           show this help
 
 --urls-file, --sitemap and --lighthouse-page can be given more than once.
@@ -109,7 +110,12 @@ export function checkBranding(values) {
 }
 
 export function parseOptions(argv) {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: OPTIONS })
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    allowNegative: true,
+    options: OPTIONS
+  })
   requireValues(values, ['out', 'digest', 'content', 'html', 'title', 'client', 'logo'])
   if (values['lighthouse-page']?.includes('')) throw new Error('--lighthouse-page needs a value')
   const failOn = parseFailOn(values)

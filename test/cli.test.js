@@ -403,6 +403,13 @@ test('cli: --help prints the options and exits 0', async (t) => {
   }
 })
 
+test('cli: --no-json prints the terminal report when stdout is not a TTY', async (t) => {
+  const { code, stdout } = await runCli(t, [fixtureUrl('good.html'), '--no-json'])
+  assert.equal(code, 0)
+  assert.throws(() => JSON.parse(stdout))
+  assert.match(stdout, /1 page, 0 errors/)
+})
+
 const fakeLighthouse = (results) => async (urls) => results.slice(0, urls.length)
 
 test('cli: --lighthouse with no page that returned HTML says in the coverage that it did not run', async (t) => {
