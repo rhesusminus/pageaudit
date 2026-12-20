@@ -162,5 +162,9 @@ export function namedByScript($, el, { images = true, content = true } = {}) {
   return content && (hasBoundText(el) || el.children.some((child) => boundContent(child, images)))
 }
 
+// A control without a label is named by its aria-labelledby, aria-label or title, in the HTML or set by script.
+export const hasOwnName = ($, el) =>
+  Boolean(accessibleName($, el, { content: false })) || namedByScript($, el, { content: false })
+
 // Names that stay empty only because an aria-labelledby points nowhere, for a clearer message.
 export const hasBrokenLabelledBy = ($, el) => $(el).attr('aria-labelledby') !== undefined && !labelledByText($, el)

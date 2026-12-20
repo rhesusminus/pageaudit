@@ -173,7 +173,7 @@ export const ADVICE = {
   },
   'empty-alt-in-link': {
     title: 'A linked image has no description',
-    why: 'When an image is the only content of a link or button, an empty description leaves the link without a name for screen reader users.',
+    why: 'When an image is a link or button, or its only content, an empty description leaves it without a name for screen reader users.',
     fix: 'Describe where the link goes or what the button does.'
   },
   'empty-alt': {
