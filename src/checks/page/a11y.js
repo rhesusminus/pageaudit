@@ -3,7 +3,7 @@ import { SOURCES } from '../../sources.js'
 import { evidence } from '../evidence.js'
 import { elementsById } from '../ids.js'
 import { seoIssue, snippet } from '../snippet.js'
-import { accessibleName, hasBrokenLabelledBy, hasVisibleImage, namedByScript } from './accname.js'
+import { accessibleName, hasBrokenLabelledBy, hasOwnName, hasVisibleImage, namedByScript } from './accname.js'
 
 const CONTROLS = 'input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image]), select, textarea'
 const BUTTONS = 'button, [role="button" i]:not(a[href], img, input)'
@@ -54,10 +54,6 @@ function namedByLabel($) {
   }
   return (el) => controls.has(el) || ids.has($(el).attr('id'))
 }
-
-// A control without a label is named by its aria-labelledby, aria-label or title, in the HTML or set by script.
-const hasOwnName = ($, el) =>
-  Boolean(accessibleName($, el, { content: false })) || namedByScript($, el, { content: false })
 
 function checkFormLabels($, labelled) {
   return $(CONTROLS)

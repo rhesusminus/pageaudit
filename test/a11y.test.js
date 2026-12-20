@@ -298,6 +298,12 @@ test('buttons: role=button is checked unless it is a link with href, img or inpu
   assert.deepEqual(links('<a href="/go" role="button"></a>'), ['link-no-name'])
   assert.deepEqual(a11y('<a role="button"></a>'), ['button-no-name'])
   assert.deepEqual(a11y('<img role="button" alt="Close" src="x.png">'), [])
+  assert.deepEqual(
+    types(checkImages(parse('<img role="button" alt="Close" src="x.png">'))).filter((t) =>
+      ['missing-alt', 'empty-alt', 'empty-alt-in-link'].includes(t)
+    ),
+    []
+  )
   assert.deepEqual(a11y('<input type="button" role="button" value="Go">'), [])
 })
 
@@ -306,4 +312,43 @@ test('buttons: a broken aria-labelledby gives a clearer message', () => {
   assert.deepEqual(types(issues), ['button-no-name'])
   assert.match(issues[0].message, /aria-labelledby/)
   assert.deepEqual(a11y('<span id="l">Close</span><button aria-labelledby="l"><svg></svg></button>'), [])
+})
+
+test('images: an image that is itself a button or link needs a name besides its empty alt', () => {
+  const msg = 'Image is itself a button or link but has empty alt and no other name'
+  const img = (attrs) => `<img src="/a.png" width="1" height="1" ${attrs}>`
+
+  for (const html of [
+    img('role="button" alt=""'),
+    img('role="link" alt=""'),
+    img('role="BUTTON" alt=""'),
+    img('role="button" alt="" aria-labelledby="gone"')
+  ]) {
+    const issues = checkImages(parse(html))
+    assert.deepEqual(types(issues), ['empty-alt-in-link'], html)
+    assert.equal(issues[0].severity, 'error', html)
+    assert.equal(issues[0].category, 'accessibility', html)
+    assert.equal(issues[0].message, msg, html)
+  }
+
+  for (const html of [
+    img('role="button" alt="" aria-label="Close"'),
+    img('role="button" alt="" title="Close"'),
+    `<span id="l">Close</span>${img('role="button" alt="" aria-labelledby="l"')}`,
+    img('role="button" alt="" :aria-label="x"'),
+    img('role="button" alt="" aria-hidden="true"'),
+    img('role="presentation" alt=""'),
+    img('role="img" alt=""')
+  ]) {
+    const issues = checkImages(parse(html))
+    assert.deepEqual(types(issues), ['empty-alt'], html)
+    assert.equal(issues[0].severity, 'info', html)
+  }
+
+  const nested = `<a href="/">${img('role="button" alt=""')}</a>`
+  const nestedImages = checkImages(parse(nested))
+  assert.deepEqual(types(nestedImages), ['empty-alt-in-link'])
+  assert.equal(nestedImages[0].message, msg)
+  assert.deepEqual(a11y(nested), [])
+  assert.deepEqual(links(nested), [])
 })

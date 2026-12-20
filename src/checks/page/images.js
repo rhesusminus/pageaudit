@@ -3,7 +3,7 @@ import { SOURCES } from '../../sources.js'
 import { withEvidence } from '../evidence.js'
 import { perElement } from '../per-element.js'
 import { snippet } from '../snippet.js'
-import { accessibleName, namedByScript, visibleImagesIn } from './accname.js'
+import { accessibleName, hasOwnName, namedByScript, visibleImagesIn } from './accname.js'
 import { isBound } from './bindings.js'
 
 const GENERIC_NAME = /^(img|image|pic|picture|photo|dsc|dscn|untitled|screenshot)[-_ ]?\d*$/i
@@ -32,6 +32,12 @@ function isOnlyLinkContent($, el) {
   return link !== undefined && unnamedLinkImage($, link) === el
 }
 
+// An explicit control role overrides the presentational meaning of alt="", so the alt is not a decorative marker here.
+function isUnnamedControl($, el) {
+  const img = $(el)
+  return img.is('[role="button" i], [role="link" i]') && img.attr('aria-hidden') !== 'true' && !hasOwnName($, el)
+}
+
 function checkAlt($, el, alt) {
   if (alt === undefined) {
     return [
@@ -45,6 +51,17 @@ function checkAlt($, el, alt) {
     ]
   }
   if (alt.trim() !== '') return []
+  if (isUnnamedControl($, el)) {
+    return [
+      {
+        type: 'empty-alt-in-link',
+        severity: 'error',
+        category: 'accessibility',
+        source: SOURCES.decorativeImages,
+        message: 'Image is itself a button or link but has empty alt and no other name'
+      }
+    ]
+  }
   if (isOnlyLinkContent($, el)) {
     return [
       {
