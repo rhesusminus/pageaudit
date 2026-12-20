@@ -20,7 +20,6 @@ pageaudit is mostly used on small sites (tens of pages). That makes some ideas w
 | Product offer facts | Price, availability, shipping and returns from structured data. Only matters for web shops, and the AI checkout features that use them are not available everywhere yet. |
 | Form summaries | Which forms a page has, how many fields, and whether `autocomplete` and input types are set. Plausible for conversion advice, but test it blind first (a model with and without the facts) before building it. |
 | Search Console data | Queries, impressions, CTR and index status per page would be the most valuable data of all, but needs Search Console access. Test blind before building. |
-| `<img role="button" alt="">` as an error | The image checks report it only as `empty-alt` (info). A clickable image with no name should be an error, but the pattern is rare. |
 
 ## Dropped
 
@@ -36,6 +35,7 @@ pageaudit is mostly used on small sites (tens of pages). That makes some ideas w
 
 ## Done
 
+- `<img role="button" alt="">` and `<img role="link" alt="">` without another name now report `empty-alt-in-link` (error).
 - Web UI brief page text: completed web audits store the page's main text as Markdown and include it at the end of "Copy for Claude" and `/check/:id.md`.
 - Before/after report diff: `pageaudit diff before.json after.json` with terminal, JSON (`schema/diff.schema.json`) and `--html` output.
 - Desktop Lighthouse: `--lighthouse-device mobile|desktop|both` (#126).
